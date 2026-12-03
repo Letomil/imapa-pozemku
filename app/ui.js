@@ -1,0 +1,71 @@
+// Karta rastliny a objektu (spodný panel).
+import { STATUS } from "./config.js";
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const SOURCE = { mracno_bodov: "mračno bodov LLS", merane: "zamerané", ortofoto: "ortofoto", gps: "GPS", model_domu: "model domu", kataster: "kataster" };
+const num = (n) => (n == null ? "?" : n.toLocaleString("sk"));
+const fmtDate = (d) => d ? d.split("-").reverse().map(Number).join(". ") : "";
+
+export function createSheet(el, store, onClose) {
+  const close = () => { el.hidden = true; el.innerHTML = ""; onClose(); };
+
+  function showPlant(id) {
+    const p = store.get("plants", id);
+    const species = store.garden.species.filter((s) => !s.voided).sort((a, b) => a.name.localeCompare(b.name, "sk"));
+    const size = p.sizes?.at(-1);
+    el.innerHTML = `
+      <header><h2>${esc(p.label)}</h2><button class="x" aria-label="Zavrieť">×</button></header>
+      <form>
+        <label>Druh <select name="speciesId"><option value="">— neurčený —</option>
+          ${species.map((s) => `<option value="${s.id}"${s.id === p.speciesId ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
+        <label>Stav <select name="status">
+          ${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === p.status ? " selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label>
+        <div class="row">
+          <label>Odroda <input name="variety" value="${esc(p.variety)}" autocomplete="off"></label>
+          <label>Podpník <input name="rootstock" value="${esc(p.rootstock)}" autocomplete="off"></label>
+        </div>
+        <label>Rok výsadby <input name="plantedYear" type="number" inputmode="numeric" min="1900" max="2100" value="${p.plantedYear ?? ""}"></label>
+        <label>Poznámka <textarea name="note" rows="2">${esc(p.note)}</textarea></label>
+        <p class="info">
+          ${size ? `Výška ${num(size.height_m)} m, koruna ${num(size.crown_m)} m (${esc(SOURCE[size.source] || size.source)}, ${fmtDate(size.date)}).<br>` : ""}
+          Poloha: ${esc(SOURCE[p.positionSource] || p.positionSource)}${p.accuracy_m ? `, ± ${num(p.accuracy_m)} m` : ""}.
+          ${p.statusDate ? `<br>Stav od ${fmtDate(p.statusDate)}.` : ""}
+          <br><small>Upravil ${esc(p.updatedBy)}, ${new Date(p.updatedAt).toLocaleString("sk")}</small>
+        </p>
+        <div class="buttons"><button type="button" class="cancel">Zrušiť</button><button type="submit" class="primary">Uložiť</button></div>
+      </form>`;
+    el.hidden = false;
+    $(".x", el).onclick = close;
+    $(".cancel", el).onclick = close;
+    $("form", el).onsubmit = (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      const next = {
+        speciesId: f.get("speciesId") || undefined,
+        status: f.get("status"),
+        variety: f.get("variety").trim() || undefined,
+        rootstock: f.get("rootstock").trim() || undefined,
+        plantedYear: f.get("plantedYear") ? parseInt(f.get("plantedYear"), 10) : undefined,
+        note: f.get("note").trim() || undefined,
+      };
+      const patch = {};
+      for (const [k, v] of Object.entries(next)) if (v !== p[k]) patch[k] = v;
+      if (patch.status) patch.statusDate = new Date().toISOString().slice(0, 10);
+      if (Object.keys(patch).length) store.update("plants", id, patch);
+      close();
+    };
+  }
+
+  function showFeature(id) {
+    const f = store.get("features", id);
+    el.innerHTML = `
+      <header><h2>${esc(f.name || f.type)}</h2><button class="x" aria-label="Zavrieť">×</button></header>
+      <p class="info">Zdroj: ${esc(SOURCE[f.source] || f.source || "?")}${f.accuracy_m ? `, ± ${f.accuracy_m} m` : ""}. Platí od ${fmtDate(f.validFrom)}.
+      ${f.note ? `<br>${esc(f.note)}` : ""}<br><small>Úpravy objektov prídu vo fáze 2.</small></p>`;
+    el.hidden = false;
+    $(".x", el).onclick = close;
+  }
+
+  return { showPlant, showFeature, close };
+}

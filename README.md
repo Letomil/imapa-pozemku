@@ -4,6 +4,12 @@ Webová appka (PWA) s mapou záhrady a denníkom ku každej rastline. Beží na 
 
 Repozitár obsahuje len kód. Údaje o konkrétnom pozemku (hranice, model domu, ortofotá, `garden.json`) sa sem neukladajú.
 
+## Appka
+
+`index.html` a `app/` (bez zostavovania, knižnice MapLibre a proj4 z CDN). Po prihlásení cez Google nájde na Disku `garden.json` a podklady k nemu. Úpravy sa najprv uložia v telefóne a potom sa zapíšu na Disk. Keď medzitým zapísal niekto iný, appka jeho verziu najprv načíta a vloží do nej len vlastné zmenené záznamy (novšia úprava záznamu vyhrá). Raz za hodinu sa robí záloha do `zaloha/` (posledných 60).
+
+Skúška bez Disku: `node tools/serve.mjs` a otvoriť `http://localhost:8080/?demo`, číta z lokálneho `data/` a ukladá do prehliadača.
+
 ## Dáta
 
 Na zdieľanom Disku: `garden.json` (mapa: miesto, druhy, referenčné body, merania, objekty, rastliny), `log/RRRR.json` (denník po rokoch), `photos/` a `podklady/`. Schéma je v [`schema/`](schema/), kontrola: `node tools/validate.mjs garden.json log/2026.json`.
