@@ -15,8 +15,9 @@ export function createSheet(el, store, onClose) {
     const species = store.garden.species.filter((s) => !s.voided).sort((a, b) => a.name.localeCompare(b.name, "sk"));
     const size = p.sizes?.at(-1);
     el.innerHTML = `
-      <header><h2>${esc(p.label)}</h2><button class="x" aria-label="Zavrieť">×</button></header>
+      <header><h2>${esc(p.name || p.label)}${p.name ? ` <small>${esc(p.label)}</small>` : ""}</h2><button class="x" aria-label="Zavrieť">×</button></header>
       <form>
+        <label>Meno <input name="name" value="${esc(p.name)}" placeholder="napr. Dedova jabloň" autocomplete="off"></label>
         <label>Druh <select name="speciesId"><option value="">— neurčený —</option>
           ${species.map((s) => `<option value="${s.id}"${s.id === p.speciesId ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
         <label>Stav <select name="status">
@@ -42,6 +43,7 @@ export function createSheet(el, store, onClose) {
       e.preventDefault();
       const f = new FormData(e.target);
       const next = {
+        name: f.get("name").trim() || undefined,
         speciesId: f.get("speciesId") || undefined,
         status: f.get("status"),
         variety: f.get("variety").trim() || undefined,

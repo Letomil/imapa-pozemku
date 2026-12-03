@@ -48,6 +48,17 @@ export class Store extends EventTarget {
     this.save();
   }
 
+  add(col, fields) {
+    const now = new Date().toISOString(), by = this.source.user;
+    const rec = { id: crypto.randomUUID(), createdAt: now, createdBy: by, updatedAt: now, updatedBy: by, ...fields };
+    this.garden[col].push(rec);
+    (this.pending[col] ||= {})[rec.id] = rec;
+    this.persist();
+    this.emit("change");
+    this.save();
+    return rec;
+  }
+
   // Ak sa verzia na Disku zmenila, načíta ju, vloží do nej naše zmeny a až potom zapíše.
   async save() {
     if (this.saving || !this.pendingCount()) return;

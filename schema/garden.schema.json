@@ -171,6 +171,7 @@
       "properties": {
         "id": true, "createdAt": true, "createdBy": true, "updatedAt": true, "updatedBy": true, "voided": true, "note": true,
         "label": { "type": "string", "description": "Číslo v teréne; po potvrdení sa už nemení" },
+        "name": { "type": "string", "description": "Vlastné meno stromu (doplnené 3. 12. 2026, nepovinné)" },
         "speciesId": { "$ref": "#/$defs/id" },
         "variety": { "type": "string" },
         "rootstock": { "type": "string" },

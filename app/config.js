@@ -8,7 +8,14 @@ export const CONFIG = {
   backupFolder: "zaloha",
   backupEveryMin: 60,
   backupKeep: 60,
-  orthoTiles: "https://zbgis.skgeodesy.sk/zbgis/rest/services/Ortofoto/MapServer/tile/{z}/{y}/{x}",
+  // Podklady ÚGKK (dlaždice Web Mercator). Ortofoto_hres = to isté ortofoto v dvojnásobnom rozlíšení.
+  bases: {
+    foto: { name: "Foto", tiles: "Ortofoto_hres", tileSize: 512, maxzoom: 19 },
+    foto2: { name: "Staršie foto", tiles: "Ortofoto_2cyklus", tileSize: 256, maxzoom: 19 },
+    relief: { name: "Reliéf LiDAR 2023", tiles: "LLS_DMP2_cache", tileSize: 256, maxzoom: 18 },
+    plan: { name: "Plán s vrstevnicami" },
+  },
+  tileUrl: (s) => `https://zbgis.skgeodesy.sk/zbgis/rest/services/${s}/MapServer/tile/{z}/{y}/{x}`,
   glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
   // proj4 so 7 parametrami sa líši od transformácie ÚGKK (WFS katastra) o ~0,8 m.
   // Posun zmeraný 3. 12. 2026 na západnom Slovensku; inde treba zmerať znova.

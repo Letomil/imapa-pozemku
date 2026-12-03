@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="app/style.css">
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/proj4@2.12.1/dist/proj4.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/polygon-clipping@0.15.7/dist/polygon-clipping.umd.min.js"></script>
   <script type="module" src="app/main.js"></script>
 </head>
 <body>
@@ -25,6 +26,7 @@
     <p id="msg"></p>
     <button id="login" type="button" class="primary">Prihlásiť cez Google</button>
   </div>
+  <section id="layers" hidden></section>
   <section id="sheet" hidden></section>
 </body>
 </html>

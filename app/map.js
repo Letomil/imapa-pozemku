@@ -1,25 +1,23 @@
-// Mapa: ortofoto ZBGIS, hranice KN, objekty a rastliny. maplibregl je globálny (UMD z CDN).
+// Mapa: podklady ÚGKK, hranice, objekty a rastliny. maplibregl je globálny (UMD z CDN).
 import { CONFIG, STATUS, FEATURE_COLOR } from "./config.js";
 import { fcToLngLat, geomToLngLat, circle, toLngLat } from "./geo.js";
 
 const empty = { type: "FeatureCollection", features: [] };
 const match = (prop, table, key, fallback) => ["match", ["get", prop], ...Object.entries(table).flatMap(([k, v]) => [k, key ? v[key] : v]), fallback];
+const ATTR = "Ortofoto, LiDAR, kataster © <a href=\"https://www.geoportal.sk\">ÚGKK SR</a>, CC BY 4.0";
+export const plantText = (p, sp) => p.name || (sp ? `${p.label} ${sp.name}` : p.label);
 
 export function createMap(container) {
+  const sources = {}, layers = [{ id: "bg", type: "background", paint: { "background-color": "#cfd8dc" } }];
+  for (const [id, b] of Object.entries(CONFIG.bases)) {
+    if (!b.tiles) continue;
+    sources[id] = { type: "raster", tiles: [CONFIG.tileUrl(b.tiles)], tileSize: b.tileSize, maxzoom: b.maxzoom, minzoom: 7,
+      bounds: [16.8, 47.7, 22.6, 49.7], attribution: ATTR };
+    layers.push({ id: `base-${id}`, type: "raster", source: id, layout: { visibility: "none" } });
+  }
   const map = new maplibregl.Map({
     container,
-    style: {
-      version: 8,
-      glyphs: CONFIG.glyphs,
-      sources: {
-        orto: { type: "raster", tiles: [CONFIG.orthoTiles], tileSize: 256, maxzoom: 19, minzoom: 7, bounds: [16.8, 47.7, 22.6, 49.7],
-          attribution: "Ortofoto, kataster © <a href=\"https://www.geoportal.sk\">ÚGKK SR</a>, CC BY 4.0" },
-      },
-      layers: [
-        { id: "bg", type: "background", paint: { "background-color": "#cfd8dc" } },
-        { id: "orto", type: "raster", source: "orto" },
-      ],
-    },
+    style: { version: 8, glyphs: CONFIG.glyphs, sources, layers },
     center: [19.5, 48.7], zoom: 7, maxZoom: 23,
     attributionControl: { compact: true },
     dragRotate: true, pitchWithRotate: false,
@@ -30,9 +28,13 @@ export function createMap(container) {
 
   const ready = new Promise((res) => map.on("load", res));
   ready.then(() => {
-    for (const id of ["parcels", "house", "features", "crowns", "stems"]) map.addSource(id, { type: "geojson", data: empty });
+    for (const id of ["contours", "parcels", "plot", "house", "features", "crowns", "stems"]) map.addSource(id, { type: "geojson", data: empty });
+    map.addLayer({ id: "contours", type: "line", source: "contours", layout: { visibility: "none" },
+      paint: { "line-color": "#8d6e63", "line-width": ["case", ["get", "major"], 1.8, 0.8] } });
     map.addLayer({ id: "parcels-line", type: "line", source: "parcels",
-      paint: { "line-color": "#ffeb3b", "line-width": 2, "line-dasharray": [3, 2] } });
+      paint: { "line-color": "#ffeb3b", "line-width": 1.5, "line-dasharray": [3, 2] } });
+    map.addLayer({ id: "plot-line", type: "line", source: "plot",
+      paint: { "line-color": "#ff6d00", "line-width": 3 } });
     map.addLayer({ id: "house-line", type: "line", source: "house",
       paint: { "line-color": FEATURE_COLOR.dom, "line-width": 2.5 } });
     map.addLayer({ id: "features-fill", type: "fill", source: "features",
@@ -54,11 +56,36 @@ export function createMap(container) {
       paint: { "text-color": "#fff", "text-halo-color": "#000", "text-halo-width": 1.5 } });
   });
 
+  // Prepnutie podkladu. Plán: bez fotky, so svetlým pozadím, vrstevnicami a sýtejšími korunami.
+  function setBase(id) {
+    if (!CONFIG.bases[id]) id = "foto";
+    localStorage.setItem("base", id);
+    ready.then(() => {
+      for (const b of Object.keys(CONFIG.bases)) if (map.getLayer(`base-${b}`)) map.setLayoutProperty(`base-${b}`, "visibility", b === id ? "visible" : "none");
+      const plan = id === "plan";
+      map.setPaintProperty("bg", "background-color", plan ? "#f1f5ea" : "#cfd8dc");
+      map.setLayoutProperty("contours", "visibility", plan ? "visible" : "none");
+      map.setPaintProperty("crowns-fill", "fill-opacity", plan ? 0.6 : 0.3);
+      map.setPaintProperty("crowns-line", "line-color", plan ? "#33691e" : match("status", STATUS, "color", "#ffffff"));
+      map.setPaintProperty("crowns-line", "line-width", plan ? 1 : 1.5);
+      map.setPaintProperty("crowns-sel", "line-color", plan ? "#d50000" : "#ffffff");
+      map.setPaintProperty("labels", "text-color", plan ? "#1b1b1b" : "#ffffff");
+      map.setPaintProperty("labels", "text-halo-color", plan ? "#ffffff" : "#000000");
+      map.setPaintProperty("parcels-line", "line-color", plan ? "#9e9d24" : "#ffeb3b");
+    });
+  }
+  setBase(localStorage.getItem("base") || "foto");
+  const setKn = (on) => { localStorage.setItem("kn", on ? "1" : "0"); ready.then(() => map.setLayoutProperty("parcels-line", "visibility", on ? "visible" : "none")); };
+  setKn(localStorage.getItem("kn") !== "0");
+
   let view = null;
-  map.addControl(new HomeControl(() => view && map.easeTo(view)), "top-right");
+  map.addControl(new ButtonControl("⌂", "Celý pozemok", () => view && map.easeTo(view)), "top-right");
   return {
-    map, ready,
+    map, ready, setBase, setKn,
+    get base() { return localStorage.getItem("base"); },
+    get kn() { return localStorage.getItem("kn") !== "0"; },
     setParcels(fc) { ready.then(() => map.getSource("parcels").setData(fcToLngLat(fc))); },
+    setContours(fc) { ready.then(() => map.getSource("contours").setData(fc)); },
     // Z pôdorysu modelu domu len vonkajší obrys domu (miestnosti sú diery).
     setHouse(fc) {
       const dom = fc.features.filter((f) => f.properties.category === "dom").map((f) => ({ type: "Feature", properties: {},
@@ -68,14 +95,13 @@ export function createMap(container) {
     setGarden(g) {
       ready.then(() => {
         const species = new Map(g.species.map((s) => [s.id, s]));
-        const live = (r) => !r.voided && !r.validTo;
-        map.getSource("features").setData({ type: "FeatureCollection", features: g.features.filter(live).map((f) => ({
+        const live = g.features.filter((r) => !r.voided && !r.validTo);
+        const fc = (list) => ({ type: "FeatureCollection", features: list.map((f) => ({
           type: "Feature", geometry: geomToLngLat(f.geometry), properties: { id: f.id, kind: "feature", type: f.type, name: f.name || f.type } })) });
+        map.getSource("plot").setData(fc(live.filter((f) => f.type === "plot")));
+        map.getSource("features").setData(fc(live.filter((f) => f.type !== "plot")));
         const plants = g.plants.filter((p) => !p.voided);
-        const props = (p) => {
-          const sp = species.get(p.speciesId);
-          return { id: p.id, kind: "plant", status: p.status, text: sp ? `${p.label} ${sp.name}` : p.label };
-        };
+        const props = (p) => ({ id: p.id, kind: "plant", status: p.status, text: plantText(p, species.get(p.speciesId)) });
         map.getSource("crowns").setData({ type: "FeatureCollection", features: plants.map((p) => {
           const size = p.sizes?.at(-1)?.crown_m || species.get(p.speciesId)?.typicalCrown_m || 2;
           return { type: "Feature", geometry: circle(p.position.x, p.position.y, size / 2), properties: props(p) };
@@ -92,6 +118,7 @@ export function createMap(container) {
     select(id) { ready.then(() => map.setFilter("crowns-sel", ["==", ["get", "id"], id || ""])); },
     onPick(cb) {
       ready.then(() => map.on("click", (e) => {
+        if (map._editing) return;
         const hit = map.queryRenderedFeatures(e.point, { layers: ["stems", "crowns-fill", "features-fill"] })[0];
         cb(hit ? hit.properties : null);
       }));
@@ -126,12 +153,12 @@ function plotView(map, pts, anchors) {
   return { center, zoom, bearing: (Math.atan2(u[0], u[1]) * 180) / Math.PI };
 }
 
-class HomeControl {
-  constructor(onClick) { this.onClick = onClick; }
+export class ButtonControl {
+  constructor(label, title, onClick) { Object.assign(this, { label, title, onClick }); }
   onAdd() {
     this.el = document.createElement("div");
     this.el.className = "maplibregl-ctrl maplibregl-ctrl-group";
-    this.el.innerHTML = '<button type="button" title="Celý pozemok" aria-label="Celý pozemok" style="font-size:17px">⌂</button>';
+    this.el.innerHTML = `<button type="button" title="${this.title}" aria-label="${this.title}" style="font-size:17px">${this.label}</button>`;
     this.el.firstChild.onclick = this.onClick;
     return this.el;
   }

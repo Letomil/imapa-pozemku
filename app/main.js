@@ -2,9 +2,11 @@
 import { signIn, DriveSource } from "./drive.js";
 import { LocalSource } from "./local.js";
 import { Store } from "./store.js";
-import { createMap } from "./map.js";
+import { createMap, ButtonControl } from "./map.js";
+import { contours } from "./contours.js";
+import { editBoundary, knOutline } from "./edit.js";
 import { createSheet } from "./ui.js";
-import { STATUS } from "./config.js";
+import { STATUS, CONFIG } from "./config.js";
 
 const $ = (s) => document.querySelector(s);
 const demo = new URLSearchParams(location.search).has("demo");
@@ -40,6 +42,37 @@ mapView.onPick((hit) => {
   else sheet.showFeature(hit.id);
 });
 
+// Menu vrstiev: podklad, hranice KN, úprava hranice pozemku.
+let parcels = null;
+const menu = $("#layers");
+function openMenu() {
+  menu.innerHTML = `<h3>Podklad</h3>${Object.entries(CONFIG.bases).map(([id, b]) =>
+    `<label><input type="radio" name="base" value="${id}"${mapView.base === id ? " checked" : ""}> ${b.name}</label>`).join("")}
+    <h3>Zobraziť</h3><label><input type="checkbox" name="kn"${mapView.kn ? " checked" : ""}> Hranice z katastra (žltá)</label>
+    <button type="button" class="edit">Upraviť hranicu pozemku</button>`;
+  menu.hidden = false;
+  menu.querySelectorAll("[name=base]").forEach((r) => (r.onchange = () => mapView.setBase(r.value)));
+  menu.querySelector("[name=kn]").onchange = (e) => mapView.setKn(e.target.checked);
+  menu.querySelector(".edit").onclick = () => { menu.hidden = true; startBoundaryEdit(); };
+}
+mapView.map.addControl(new ButtonControl("◧", "Vrstvy a podklad", () => (menu.hidden ? openMenu() : (menu.hidden = true))), "top-right");
+mapView.map.on("click", () => (menu.hidden = true));
+
+function startBoundaryEdit() {
+  if (!store.garden || !parcels) return;
+  sheet.close();
+  const plot = store.garden.features.find((f) => f.type === "plot" && !f.voided && !f.validTo);
+  const ring = plot ? plot.geometry.coordinates[0].slice(0, -1) : knOutline(parcels);
+  editBoundary(mapView.map, ring, {
+    onSave: (geometry) => {
+      const patch = { geometry, source: "ortofoto", accuracy_m: 0.5 };
+      if (plot) store.update("features", plot.id, patch);
+      else store.add("features", { type: "plot", name: "Hranica pozemku", validFrom: new Date().toISOString().slice(0, 10), ...patch });
+      mapView.setKn(false);
+    },
+  });
+}
+
 async function start() {
   $("#login").hidden = true;
   $("#msg").textContent = "Načítavam…";
@@ -48,9 +81,11 @@ async function start() {
     await store.load();
     $("#who").textContent = source.user + (demo ? " (ukážka)" : "");
     const site = store.garden.site;
-    const [parcels, house] = await Promise.all([source.loadJson(site.parcels.file), source.loadJson(site.house.footprint)]);
-    mapView.setParcels(parcels);
+    const [kn, house] = await Promise.all([source.loadJson(site.parcels.file), source.loadJson(site.house.footprint)]);
+    parcels = kn;
+    mapView.setParcels(kn);
     mapView.setHouse(house);
+    source.loadJson(site.terrain.file).then((t) => mapView.setContours(contours(t))).catch((e) => console.warn("Terén", e));
     $("#msg").textContent = "";
   } catch (e) {
     console.error(e);
