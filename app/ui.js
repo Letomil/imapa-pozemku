@@ -1,13 +1,14 @@
 // Karta rastliny a objektu (spodný panel).
 import { STATUS } from "./config.js";
+import { REF_KIND } from "./measure.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const SOURCE = { mracno_bodov: "mračno bodov LLS", merane: "zamerané", ortofoto: "ortofoto", gps: "GPS", model_domu: "model domu", kataster: "kataster" };
+const SOURCE = { cad: "CAD", mracno_bodov: "mračno bodov LLS", merane: "zamerané", ortofoto: "ortofoto", gps: "GPS", model_domu: "model domu", kataster: "kataster" };
 const num = (n) => (n == null ? "?" : n.toLocaleString("sk"));
 const fmtDate = (d) => d ? d.split("-").reverse().map(Number).join(". ") : "";
 
-export function createSheet(el, store, onClose) {
+export function createSheet(el, store, onClose, { onMeasure } = {}) {
   const close = () => { el.hidden = true; el.innerHTML = ""; onClose(); };
 
   function showPlant(id) {
@@ -34,11 +35,12 @@ export function createSheet(el, store, onClose) {
           ${p.statusDate ? `<br>Stav od ${fmtDate(p.statusDate)}.` : ""}
           <br><small>Upravil ${esc(p.updatedBy)}, ${new Date(p.updatedAt).toLocaleString("sk")}</small>
         </p>
-        <div class="buttons"><button type="button" class="cancel">Zrušiť</button><button type="submit" class="primary">Uložiť</button></div>
+        <div class="buttons"><button type="button" class="measure">📏 Zamerať polohu</button><span></span><button type="button" class="cancel">Zrušiť</button><button type="submit" class="primary">Uložiť</button></div>
       </form>`;
     el.hidden = false;
     $(".x", el).onclick = close;
     $(".cancel", el).onclick = close;
+    $(".measure", el).onclick = () => { close(); onMeasure?.(id); };
     $("form", el).onsubmit = (e) => {
       e.preventDefault();
       const f = new FormData(e.target);
@@ -69,5 +71,24 @@ export function createSheet(el, store, onClose) {
     $(".x", el).onclick = close;
   }
 
-  return { showPlant, showFeature, close };
+  function showRef(id) {
+    const r = store.get("refPoints", id);
+    const m = r.measurementId && store.get("measurements", r.measurementId);
+    el.innerHTML = `
+      <header><h2>${esc(r.label)} <small>${esc(REF_KIND[r.kind] || r.kind)}</small></h2><button class="x" aria-label="Zavrieť">×</button></header>
+      <p class="info">Referenčný bod. Pôvod: ${esc(SOURCE[r.origin] || r.origin)}${r.accuracy_m ? `, ± ${num(r.accuracy_m)} m` : ""}${r.z != null ? `, výška ${num(r.z)} m n. m.` : "."}
+        ${m?.result ? `<br>Zameraný ${fmtDate(m.date)}, uhol ${m.result.angleDeg}°${m.result.residual_m != null ? `, kontrola ${num(m.result.residual_m)} m` : ""}.` : ""}
+        ${r.note ? `<br>${esc(r.note)}` : ""}<br><small>Upravil ${esc(r.updatedBy)}, ${new Date(r.updatedAt).toLocaleString("sk")}</small></p>
+      ${r.kind === "roh_domu" ? "" : `<div class="buttons"><button type="button" class="void">Zrušiť bod</button></div>`}`;
+    el.hidden = false;
+    $(".x", el).onclick = close;
+    const v = $(".void", el);
+    if (v) v.onclick = () => {
+      if (!confirm(`Zrušiť referenčný bod ${r.label}? Ostane v histórii, z mapy zmizne.`)) return;
+      store.update("refPoints", id, { voided: true });
+      close();
+    };
+  }
+
+  return { showPlant, showFeature, showRef, close };
 }

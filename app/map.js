@@ -28,7 +28,7 @@ export function createMap(container) {
 
   const ready = new Promise((res) => map.on("load", res));
   ready.then(() => {
-    for (const id of ["contours", "parcels", "plot", "house", "features", "crowns", "stems"]) map.addSource(id, { type: "geojson", data: empty });
+    for (const id of ["contours", "parcels", "plot", "house", "features", "crowns", "stems", "refs"]) map.addSource(id, { type: "geojson", data: empty });
     map.addLayer({ id: "contours", type: "line", source: "contours", layout: { visibility: "none" },
       paint: { "line-color": "#8d6e63", "line-width": ["case", ["get", "major"], 1.8, 0.8] } });
     map.addLayer({ id: "parcels-line", type: "line", source: "parcels",
@@ -54,6 +54,13 @@ export function createMap(container) {
       layout: { "text-field": ["get", "text"], "text-font": ["Open Sans Semibold"], "text-size": 13,
         "text-offset": [0, 0.9], "text-anchor": "top", "text-allow-overlap": false },
       paint: { "text-color": "#fff", "text-halo-color": "#000", "text-halo-width": 1.5 } });
+    map.addLayer({ id: "refs", type: "circle", source: "refs",
+      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 16, 3, 21, 7], "circle-color": "#ffffff",
+        "circle-stroke-color": "#d500f9", "circle-stroke-width": 2.5 } });
+    map.addLayer({ id: "refs-label", type: "symbol", source: "refs", minzoom: 18.5,
+      layout: { "text-field": ["get", "text"], "text-font": ["Open Sans Semibold"], "text-size": 12,
+        "text-offset": [0, -0.9], "text-anchor": "bottom" },
+      paint: { "text-color": "#f3e5f5", "text-halo-color": "#4a148c", "text-halo-width": 1.5 } });
   });
 
   // Prepnutie podkladu. Plán: bez fotky, so svetlým pozadím, vrstevnicami a sýtejšími korunami.
@@ -108,6 +115,8 @@ export function createMap(container) {
         }) });
         map.getSource("stems").setData({ type: "FeatureCollection", features: plants.map((p) => ({
           type: "Feature", geometry: { type: "Point", coordinates: toLngLat([p.position.x, p.position.y]) }, properties: props(p) })) });
+        map.getSource("refs").setData({ type: "FeatureCollection", features: g.refPoints.filter((r) => !r.voided).map((r) => ({
+          type: "Feature", geometry: { type: "Point", coordinates: toLngLat([r.x, r.y]) }, properties: { id: r.id, kind: "ref", text: r.label } })) });
         if (!view && plants.length) {
           const house = g.refPoints.filter((r) => r.kind === "roh_domu" && !r.voided).map((r) => toLngLat([r.x, r.y]));
           view = plotView(map, plants.map((p) => toLngLat([p.position.x, p.position.y])), house);
@@ -119,7 +128,9 @@ export function createMap(container) {
     onPick(cb) {
       ready.then(() => map.on("click", (e) => {
         if (map._editing) return;
-        const hit = map.queryRenderedFeatures(e.point, { layers: ["stems", "crowns-fill", "features-fill"] })[0];
+        const { x, y } = e.point;
+        const hit = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ["refs"] })[0]
+          || map.queryRenderedFeatures(e.point, { layers: ["stems", "crowns-fill", "features-fill"] })[0];
         cb(hit ? hit.properties : null);
       }));
     },

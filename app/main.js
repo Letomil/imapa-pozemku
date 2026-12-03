@@ -6,6 +6,8 @@ import { createMap, ButtonControl } from "./map.js";
 import { contours } from "./contours.js";
 import { editBoundary, knOutline } from "./edit.js";
 import { createSheet } from "./ui.js";
+import { startMeasure } from "./measure.js";
+import { terrainZ } from "./survey.js";
 import { STATUS, CONFIG } from "./config.js";
 
 const $ = (s) => document.querySelector(s);
@@ -14,7 +16,18 @@ const source = demo ? new LocalSource() : new DriveSource();
 const store = new Store(source);
 const mapView = createMap($("#map"));
 window.imapa = { map: mapView.map, store };
-const sheet = createSheet($("#sheet"), store, () => mapView.select(null));
+const sheet = createSheet($("#sheet"), store, () => mapView.select(null), { onMeasure: (id) => measure("plant", id) });
+let zAt = null;
+
+// Zameranie: nový strom, nový referenčný bod alebo nová poloha existujúceho stromu.
+function measure(what, plantId) {
+  if (!store.garden || mapView.map._editing) return;
+  sheet.close();
+  menu.hidden = true;
+  startMeasure({ map: mapView.map, store, zAt, onDone: ({ what, id }) => {
+    if (what === "plant") { mapView.select(id); sheet.showPlant(id); }
+  } }, { what, plantId });
+}
 
 $("#legend").innerHTML = Object.values(STATUS).map((s) => `<span><i style="background:${s.color}"></i>${s.name.split(" ")[0]}</span>`).join("");
 
@@ -39,6 +52,7 @@ mapView.onPick((hit) => {
   if (!hit) { sheet.close(); return; }
   mapView.select(hit.kind === "plant" ? hit.id : null);
   if (hit.kind === "plant") sheet.showPlant(hit.id);
+  else if (hit.kind === "ref") sheet.showRef(hit.id);
   else sheet.showFeature(hit.id);
 });
 
@@ -56,6 +70,15 @@ function openMenu() {
   menu.querySelector(".edit").onclick = () => { menu.hidden = true; startBoundaryEdit(); };
 }
 mapView.map.addControl(new ButtonControl("◧", "Vrstvy a podklad", () => (menu.hidden ? openMenu() : (menu.hidden = true))), "top-right");
+function openAdd() {
+  menu.innerHTML = `<h3>Pridať a zamerať</h3>
+    <button type="button" data-what="plant">🌳 Nový strom</button>
+    <button type="button" data-what="ref">📍 Nový referenčný bod</button>
+    <p class="hint">Polohu existujúceho stromu zameriaš z jeho karty. Referenčné body (stĺpiky, kolíky) sú fialové.</p>`;
+  menu.hidden = false;
+  menu.querySelectorAll("[data-what]").forEach((b) => (b.onclick = () => measure(b.dataset.what)));
+}
+mapView.map.addControl(new ButtonControl("＋", "Pridať a zamerať", () => (menu.hidden ? openAdd() : (menu.hidden = true))), "top-right");
 mapView.map.on("click", () => (menu.hidden = true));
 
 function startBoundaryEdit() {
@@ -85,7 +108,7 @@ async function start() {
     parcels = kn;
     mapView.setParcels(kn);
     mapView.setHouse(house);
-    source.loadJson(site.terrain.file).then((t) => mapView.setContours(contours(t))).catch((e) => console.warn("Terén", e));
+    source.loadJson(site.terrain.file).then((t) => { mapView.setContours(contours(t)); zAt = terrainZ(t); }).catch((e) => console.warn("Terén", e));
     $("#msg").textContent = "";
   } catch (e) {
     console.error(e);
