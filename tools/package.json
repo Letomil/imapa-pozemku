@@ -11,6 +11,8 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
     "laz-perf": "^0.0.6",
     "occt-import-js": "^0.0.22",
     "polygon-clipping": "^0.15.7",

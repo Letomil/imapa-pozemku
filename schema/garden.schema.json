@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://letomil.github.io/imapa-pozemku/schema/garden.schema.json",
+  "title": "garden.json – mapa pozemku",
+  "description": "Schéma v1 schválená 3. 12. 2026. Súradnice S-JTSK (EPSG:5514) v metroch, výšky Bpv. Denník je v samostatných súboroch log/RRRR.json (log.schema.json).",
+  "type": "object",
+  "required": ["schemaVersion", "site", "species", "refPoints", "measurements", "features", "plants"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "site": { "$ref": "#/$defs/site" },
+    "species": { "type": "array", "items": { "$ref": "#/$defs/species" } },
+    "refPoints": { "type": "array", "items": { "$ref": "#/$defs/refPoint" } },
+    "measurements": { "type": "array", "items": { "$ref": "#/$defs/measurement" } },
+    "features": { "type": "array", "items": { "$ref": "#/$defs/feature" } },
+    "plants": { "type": "array", "items": { "$ref": "#/$defs/plant" } }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "xy": {
+      "type": "object", "required": ["x", "y"], "additionalProperties": false,
+      "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" } }
+    },
+    "meta": {
+      "description": "Spoločné polia každého záznamu. Zlúčenie úprav: novšie updatedAt vyhrá. Nič sa nemaže, chybný záznam dostane voided.",
+      "type": "object",
+      "required": ["id", "createdAt", "createdBy", "updatedAt", "updatedBy"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "createdAt": { "$ref": "#/$defs/timestamp" },
+        "createdBy": { "type": "string" },
+        "updatedAt": { "$ref": "#/$defs/timestamp" },
+        "updatedBy": { "type": "string" },
+        "voided": { "type": "boolean" },
+        "note": { "type": "string" }
+      }
+    },
+    "site": {
+      "type": "object",
+      "required": ["crs", "heightSystem", "parcels", "house", "terrain", "attribution"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "crs": { "const": "EPSG:5514" },
+        "heightSystem": { "const": "Bpv" },
+        "parcels": {
+          "description": "Súbor s hranicami parciel KN a ich označenia.",
+          "type": "object", "required": ["file", "labels"], "additionalProperties": false,
+          "properties": { "file": { "type": "string" }, "labels": { "type": "array", "items": { "type": "string" } } }
+        },
+        "house": {
+          "type": "object", "required": ["model", "footprint", "originSJTSK", "rotationDeg", "zFloorBpv"], "additionalProperties": false,
+          "properties": {
+            "model": { "type": "string", "description": "GLB v lokálnych súradniciach modelu v metroch" },
+            "footprint": { "type": "string", "description": "GeoJSON pôdorys v S-JTSK" },
+            "originSJTSK": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+            "rotationDeg": { "type": "number" },
+            "zFloorBpv": { "type": "number" },
+            "accuracy_m": { "type": "number" }
+          }
+        },
+        "terrain": {
+          "type": "object", "required": ["file", "source"], "additionalProperties": false,
+          "properties": { "file": { "type": "string" }, "source": { "type": "string" } }
+        },
+        "attribution": { "type": "string" }
+      }
+    },
+    "species": {
+      "allOf": [{ "$ref": "#/$defs/meta" }],
+      "type": "object",
+      "required": ["name", "group"],
+      "properties": {
+        "id": true, "createdAt": true, "createdBy": true, "updatedAt": true, "updatedBy": true, "voided": true, "note": true,
+        "name": { "type": "string" },
+        "latin": { "type": "string" },
+        "group": { "enum": ["ovocny_strom", "okrasny_strom", "ker", "trvalka", "zelenina", "ine"] },
+        "shape3d": { "enum": ["gulata", "kuzel", "stlp", "previsnuta", "ker", "palmeta"] },
+        "typicalHeight_m": { "type": "number" },
+        "typicalCrown_m": { "type": "number" }
+      },
+      "additionalProperties": false
+    },
+    "refPoint": {
+      "allOf": [{ "$ref": "#/$defs/meta" }],
+      "type": "object",
+      "required": ["label", "kind", "x", "y", "origin"],
+      "properties": {
+        "id": true, "createdAt": true, "createdBy": true, "updatedAt": true, "updatedBy": true, "voided": true, "note": true,
+        "label": { "type": "string" },
+        "kind": { "enum": ["roh_domu", "stlpik", "kolik", "ine"] },
+        "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" },
+        "origin": { "enum": ["cad", "merane", "ortofoto", "gps"] },
+        "accuracy_m": { "type": "number" },
+        "measurementId": { "$ref": "#/$defs/id" }
+      },
+      "additionalProperties": false
+    },
+    "measurement": {
+      "allOf": [{ "$ref": "#/$defs/meta" }],
+      "type": "object",
+      "required": ["target", "refA", "refB", "distA_m", "distB_m", "side", "date"],
+      "properties": {
+        "id": true, "createdAt": true, "createdBy": true, "updatedAt": true, "updatedBy": true, "voided": true, "note": true,
+        "target": {
+          "type": "object", "required": ["type", "id"], "additionalProperties": false,
+          "properties": {
+            "type": { "enum": ["refPoint", "plant", "feature"] },
+            "id": { "$ref": "#/$defs/id" },
+            "vertex": { "type": "integer", "minimum": 0, "description": "Poradie vrcholu pri línii alebo ploche" }
+          }
+        },
+        "refA": { "$ref": "#/$defs/id" },
+        "refB": { "$ref": "#/$defs/id" },
+        "distA_m": { "type": "number", "exclusiveMinimum": 0, "description": "Šikmá vzdialenosť, ako ukazuje laser" },
+        "distB_m": { "type": "number", "exclusiveMinimum": 0 },
+        "side": { "enum": ["vlavo", "vpravo"], "description": "Strana od spojnice A→B" },
+        "check": {
+          "type": "object", "required": ["ref", "dist_m"], "additionalProperties": false,
+          "properties": { "ref": { "$ref": "#/$defs/id" }, "dist_m": { "type": "number", "exclusiveMinimum": 0 } }
+        },
+        "date": { "$ref": "#/$defs/date" },
+        "result": {
+          "type": "object", "required": ["x", "y"], "additionalProperties": false,
+          "properties": {
+            "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" },
+            "residual_m": { "type": "number", "description": "Odchýlka podľa kontrolnej vzdialenosti" },
+            "angleDeg": { "type": "number", "description": "Uhol pretnutia kružníc" }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "geometry": {
+      "oneOf": [
+        { "type": "object", "required": ["type", "coordinates"], "additionalProperties": false,
+          "properties": { "type": { "const": "Point" }, "coordinates": { "$ref": "#/$defs/pos" } } },
+        { "type": "object", "required": ["type", "coordinates"], "additionalProperties": false,
+          "properties": { "type": { "const": "LineString" }, "coordinates": { "type": "array", "items": { "$ref": "#/$defs/pos" }, "minItems": 2 } } },
+        { "type": "object", "required": ["type", "coordinates"], "additionalProperties": false,
+          "properties": { "type": { "const": "Polygon" }, "coordinates": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/pos" }, "minItems": 4 } } } },
+        { "type": "object", "required": ["type", "coordinates"], "additionalProperties": false,
+          "properties": { "type": { "const": "MultiPolygon" }, "coordinates": { "type": "array", "items": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/pos" }, "minItems": 4 } } } } }
+      ]
+    },
+    "pos": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 3 },
+    "feature": {
+      "allOf": [{ "$ref": "#/$defs/meta" }],
+      "type": "object",
+      "required": ["type", "geometry", "validFrom"],
+      "properties": {
+        "id": true, "createdAt": true, "createdBy": true, "updatedAt": true, "updatedBy": true, "voided": true, "note": true,
+        "type": { "enum": ["dom", "foliovnik", "parenisko", "sopa", "letna_kuchyna", "terasa", "pergola", "stol", "zahon", "plot", "chodnik", "spevnena_plocha", "schody", "zumpa", "potrubie", "ine"] },
+        "name": { "type": "string" },
+        "geometry": { "$ref": "#/$defs/geometry" },
+        "height_m": { "type": "number" },
+        "source": { "enum": ["model_domu", "merane", "ortofoto", "gps", "kataster"] },
+        "accuracy_m": { "type": "number" },
+        "validFrom": { "$ref": "#/$defs/date" },
+        "validTo": { "$ref": "#/$defs/date" },
+        "replaces": { "$ref": "#/$defs/id" }
+      },
+      "additionalProperties": false
+    },
+    "plant": {
+      "allOf": [{ "$ref": "#/$defs/meta" }],
+      "type": "object",
+      "required": ["label", "position", "positionSource", "status"],
+      "properties": {
+        "id": true, "createdAt": true, "createdBy": true, "updatedAt": true, "updatedBy": true, "voided": true, "note": true,
+        "label": { "type": "string", "description": "Číslo v teréne; po potvrdení sa už nemení" },
+        "speciesId": { "$ref": "#/$defs/id" },
+        "variety": { "type": "string" },
+        "rootstock": { "type": "string" },
+        "plantedYear": { "type": "integer", "minimum": 1900 },
+        "position": { "$ref": "#/$defs/xy" },
+        "positionSource": { "enum": ["mracno_bodov", "merane", "ortofoto", "gps"] },
+        "accuracy_m": { "type": "number" },
+        "status": { "enum": ["kandidat", "zivy", "vyrubany", "uhynuty", "presadeny"], "description": "kandidat = nájdený v mračne bodov, ešte nepotvrdený v teréne" },
+        "statusDate": { "$ref": "#/$defs/date" },
+        "sizes": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["date"], "additionalProperties": false,
+            "properties": {
+              "date": { "$ref": "#/$defs/date" },
+              "height_m": { "type": "number" },
+              "crown_m": { "type": "number" },
+              "shape": { "enum": ["gulata", "kuzel", "stlp", "previsnuta", "ker", "palmeta"] },
+              "source": { "enum": ["mracno_bodov", "odhad", "merane"] }
+            }
+          }
+        },
+        "lidarCandidate": { "type": "integer" },
+        "replaces": { "$ref": "#/$defs/id" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

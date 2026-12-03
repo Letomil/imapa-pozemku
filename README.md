@@ -4,6 +4,10 @@ Webová appka (PWA) s mapou záhrady a denníkom ku každej rastline. Beží na 
 
 Repozitár obsahuje len kód. Údaje o konkrétnom pozemku (hranice, model domu, ortofotá, `garden.json`) sa sem neukladajú.
 
+## Dáta
+
+Na zdieľanom Disku: `garden.json` (mapa: miesto, druhy, referenčné body, merania, objekty, rastliny), `log/RRRR.json` (denník po rokoch), `photos/` a `podklady/`. Schéma je v [`schema/`](schema/), kontrola: `node tools/validate.mjs garden.json log/2026.json`.
+
 ## Nástroje (`tools/`)
 
 Skripty pre Node.js na prípravu podkladov. Inštalácia: `cd tools && npm install`.
@@ -20,6 +24,8 @@ Skripty pre Node.js na prípravu podkladov. Inštalácia: `cd tools && npm insta
 | `laz_extract.mjs <priecinok> [buffer]` | Z LAZ súborov LLS vyberie body nad pozemkom |
 | `tree_detect.mjs [min_vyska] [okno]` | Kandidáti na stromy z mračna bodov (výška porastu, vrcholy, koruny) |
 | `render_trees.mjs [od] [do]` | Kontrolný obrázok úseku pozemku: ortofoto, hranice a kandidáti |
+| `init_garden.mjs` | Prvý `garden.json` z podkladov fázy 0 (prepisuje, len raz) |
+| `validate.mjs <garden.json> [log...]` | Kontrola voči schéme a odkazov medzi záznamami |
 | `remote_zip.mjs list\|get` | Výpis a rozbalenie jedného súboru z veľkého ZIP na serveri bez stiahnutia celého archívu |
 
 Súradnice pozemku čítajú skripty z `data/site.local.json`, ktorý v repozitári nie je.

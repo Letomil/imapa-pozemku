@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://letomil.github.io/imapa-pozemku/schema/log.schema.json",
+  "title": "log/RRRR.json – denník za jeden rok",
+  "description": "Schéma v1 schválená 3. 12. 2026. Jeden súbor na kalendárny rok podľa dátumu záznamu.",
+  "type": "object",
+  "required": ["schemaVersion", "year", "entries"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "year": { "type": "integer", "minimum": 2000 },
+    "entries": { "type": "array", "items": { "$ref": "#/$defs/logEntry" } }
+  },
+  "$defs": {
+    "logEntry": {
+      "allOf": [{ "$ref": "garden.schema.json#/$defs/meta" }],
+      "type": "object",
+      "required": ["subjects", "date", "type"],
+      "properties": {
+        "id": true, "createdAt": true, "createdBy": true, "updatedAt": true, "updatedBy": true, "voided": true, "note": true,
+        "subjects": {
+          "description": "Jedna alebo viac rastlín či objektov (napr. postrek celého sadu)",
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "required": ["type", "id"], "additionalProperties": false,
+            "properties": { "type": { "enum": ["plant", "feature"] }, "id": { "$ref": "garden.schema.json#/$defs/id" } }
+          }
+        },
+        "date": { "$ref": "garden.schema.json#/$defs/date" },
+        "type": { "enum": ["rez", "uroda", "postrek", "hnojenie", "choroba", "kvitnutie", "vysadba", "poznamka"] },
+        "text": { "type": "string" },
+        "rating": { "type": ["integer", "null"], "minimum": 1, "maximum": 5 },
+        "quantity": {
+          "type": "object", "required": ["value", "unit"], "additionalProperties": false,
+          "properties": { "value": { "type": "number" }, "unit": { "enum": ["kg", "ks", "l", "g"] } }
+        },
+        "photos": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["name"], "additionalProperties": false,
+            "properties": { "driveId": { "type": "string" }, "name": { "type": "string" } }
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
