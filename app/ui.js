@@ -3,10 +3,10 @@ import { STATUS } from "./config.js";
 import { REF_KIND } from "./measure.js";
 
 const $ = (s, el = document) => el.querySelector(s);
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+export const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const SOURCE = { cad: "CAD", mracno_bodov: "mračno bodov LLS", merane: "zamerané", ortofoto: "ortofoto", gps: "GPS", model_domu: "model domu", kataster: "kataster" };
-const num = (n) => (n == null ? "?" : n.toLocaleString("sk"));
-const fmtDate = (d) => d ? d.split("-").reverse().map(Number).join(". ") : "";
+export const num = (n) => (n == null ? "?" : n.toLocaleString("sk"));
+export const fmtDate = (d) => d ? d.split("-").reverse().map(Number).join(". ") : "";
 
 export function createSheet(el, store, onClose, { onMeasure } = {}) {
   const close = () => { el.hidden = true; el.innerHTML = ""; onClose(); };

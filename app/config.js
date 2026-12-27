@@ -4,6 +4,7 @@ export const CONFIG = {
   googleClientId: "372262737077-d0ev6s6vu5pmmraggss6s7ur6rkvjeq0.apps.googleusercontent.com",
   scope: "https://www.googleapis.com/auth/drive",
   gardenFile: "garden.json",
+  homeFile: "dom.json",
   folderName: "iMapaParcely",
   backupFolder: "zaloha",
   backupEveryMin: 60,

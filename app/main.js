@@ -1,6 +1,6 @@
 // Štart appky: prihlásenie, načítanie dát, prepojenie mapy, karty a ukladania.
-import { signIn, DriveSource } from "./drive.js";
-import { LocalSource } from "./local.js";
+import { signIn, DriveSource, DriveFile } from "./drive.js";
+import { LocalSource, LocalFile } from "./local.js";
 import { Store } from "./store.js";
 import { createMap, ButtonControl } from "./map.js";
 import { contours } from "./contours.js";
@@ -8,14 +8,18 @@ import { editBoundary, knOutline } from "./edit.js";
 import { createSheet } from "./ui.js";
 import { startMeasure } from "./measure.js";
 import { terrainZ } from "./survey.js";
+import { createHome } from "./home.js";
+import { emptyHome } from "./home-data.js";
 import { STATUS, CONFIG } from "./config.js";
 
 const $ = (s) => document.querySelector(s);
 const demo = new URLSearchParams(location.search).has("demo");
 const source = demo ? new LocalSource() : new DriveSource();
 const store = new Store(source);
+const homeStore = new Store(demo ? new LocalFile(CONFIG.homeFile, emptyHome) : new DriveFile(source, CONFIG.homeFile, emptyHome), ["quantities", "readings"]);
+const stores = [store, homeStore];
 const mapView = createMap($("#map"));
-window.imapa = { map: mapView.map, store };
+window.imapa = { map: mapView.map, store, homeStore };
 const sheet = createSheet($("#sheet"), store, () => mapView.select(null), { onMeasure: (id) => measure("plant", id) });
 let zAt = null;
 
@@ -32,26 +36,38 @@ function measure(what, plantId) {
 $("#legend").innerHTML = Object.values(STATUS).map((s) => `<span><i style="background:${s.color}"></i>${s.name.split(" ")[0]}</span>`).join("");
 
 const STATE_TEXT = { ok: "Uložené", pending: "Čaká na uloženie", saving: "Ukladám…", error: "Neuložené", auth: "Prihlásiť znova" };
+// Spoločný stav oboch súborov: ukáže sa ten horší.
+const worst = () => ["auth", "error", "saving", "pending"].map((s) => stores.find((x) => x.state === s)).find(Boolean) || store;
 function renderStatus() {
-  const n = store.pendingCount();
+  const { state, message } = worst(), n = stores.reduce((sum, s) => sum + s.pendingCount(), 0);
   const b = $("#status");
-  b.className = `status ${store.state}`;
-  b.textContent = STATE_TEXT[store.state] + (n && store.state !== "ok" ? ` (${n})` : "");
-  b.title = store.message;
+  b.className = `status ${state}`;
+  b.textContent = STATE_TEXT[state] + (n && state !== "ok" ? ` (${n})` : "");
+  b.title = message;
 }
-store.addEventListener("status", renderStatus);
+for (const s of stores) s.addEventListener("status", renderStatus);
 store.addEventListener("change", () => mapView.setGarden(store.garden));
 
+const saveAll = () => stores.forEach((s) => s.garden && s.save());
 $("#status").onclick = async () => {
-  if (store.state === "auth") { await signIn(); store.save(); }
-  else if (store.state === "error") store.save();
-  else if (store.message) alert(store.message);
+  const { state, message } = worst();
+  if (state === "auth") { await signIn(); stores.forEach((s) => s.garden && (s.pendingCount() ? s.save() : s.load())); }
+  else if (state === "error") saveAll();
+  else if (message) alert(message);
 };
+
+// Stránka domu má vlastnú adresu #dom, aby ju zatvorilo aj tlačidlo Späť v telefóne.
+const home = createHome($("#home"), homeStore);
+const showHome = () => { if (location.hash !== "#dom") location.hash = "dom"; };
+const route = () => { const on = location.hash === "#dom" && !!store.garden; if (on) { sheet.close(); menu.hidden = true; } home.toggle(on); };
+$("#home-open").onclick = showHome;
+window.addEventListener("hashchange", route);
 
 mapView.onPick((hit) => {
   if (!hit) { sheet.close(); return; }
   mapView.select(hit.kind === "plant" ? hit.id : null);
-  if (hit.kind === "plant") sheet.showPlant(hit.id);
+  if (hit.kind === "house") { sheet.close(); showHome(); }
+  else if (hit.kind === "plant") sheet.showPlant(hit.id);
   else if (hit.kind === "ref") sheet.showRef(hit.id);
   else sheet.showFeature(hit.id);
 });
@@ -110,6 +126,9 @@ async function start() {
     mapView.setHouse(house);
     source.loadJson(site.terrain.file).then((t) => { mapView.setContours(contours(t)); zAt = terrainZ(t); }).catch((e) => console.warn("Terén", e));
     $("#msg").textContent = "";
+    $("#home-open").hidden = false;
+    home.load(); // na pozadí, aby sa dopísali aj zápisy odložené v telefóne
+    route();
   } catch (e) {
     console.error(e);
     $("#msg").textContent = e.message;
@@ -122,6 +141,6 @@ else $("#login").onclick = async () => {
   try { await signIn(); await start(); } catch (e) { $("#msg").textContent = e.message; }
 };
 
-document.addEventListener("visibilitychange", () => { if (!document.hidden && store.garden) store.refresh(); });
-window.addEventListener("online", () => store.save());
-window.addEventListener("beforeunload", (e) => { if (store.pendingCount()) e.preventDefault(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) stores.forEach((s) => s.garden && s.refresh()); });
+window.addEventListener("online", saveAll);
+window.addEventListener("beforeunload", (e) => { if (stores.some((s) => s.pendingCount())) e.preventDefault(); });

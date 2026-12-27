@@ -35,6 +35,8 @@ export function createMap(container) {
       paint: { "line-color": "#ffeb3b", "line-width": 1.5, "line-dasharray": [3, 2] } });
     map.addLayer({ id: "plot-line", type: "line", source: "plot",
       paint: { "line-color": "#ff6d00", "line-width": 3 } });
+    map.addLayer({ id: "house-fill", type: "fill", source: "house",
+      paint: { "fill-color": FEATURE_COLOR.dom, "fill-opacity": 0.2 } });
     map.addLayer({ id: "house-line", type: "line", source: "house",
       paint: { "line-color": FEATURE_COLOR.dom, "line-width": 2.5 } });
     map.addLayer({ id: "features-fill", type: "fill", source: "features",
@@ -96,7 +98,7 @@ export function createMap(container) {
     // Z pôdorysu modelu domu len vonkajší obrys domu (miestnosti sú diery).
     setHouse(fc) {
       const dom = fc.features.filter((f) => f.properties.category === "dom").map((f) => ({ type: "Feature", properties: {},
-        geometry: geomToLngLat({ type: "MultiLineString", coordinates: f.geometry.coordinates.map((poly) => poly[0]) }) }));
+        geometry: geomToLngLat({ type: "MultiPolygon", coordinates: f.geometry.coordinates.map((poly) => [poly[0]]) }) }));
       ready.then(() => map.getSource("house").setData({ type: "FeatureCollection", features: dom }));
     },
     setGarden(g) {
@@ -131,6 +133,9 @@ export function createMap(container) {
         const { x, y } = e.point;
         const hit = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ["refs"] })[0]
           || map.queryRenderedFeatures(e.point, { layers: ["stems", "crowns-fill", "features-fill"] })[0];
+        // Pri pohľade zďaleka sú rohy domu hneď pri sebe, vtedy má prednosť dom.
+        const house = map.queryRenderedFeatures(e.point, { layers: ["house-fill"] }).length > 0;
+        if (house && (!hit || (hit.properties.kind === "ref" && map.getZoom() < 18.5))) { cb({ kind: "house" }); return; }
         cb(hit ? hit.properties : null);
       }));
     },

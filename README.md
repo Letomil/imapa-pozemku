@@ -8,11 +8,13 @@ Repozitár obsahuje len kód. Údaje o konkrétnom pozemku (hranice, model domu,
 
 `index.html` a `app/` (bez zostavovania, knižnice MapLibre a proj4 z CDN). Po prihlásení cez Google nájde na Disku `garden.json` a podklady k nemu. Úpravy sa najprv uložia v telefóne a potom sa zapíšu na Disk. Keď medzitým zapísal niekto iný, appka jeho verziu najprv načíta a vloží do nej len vlastné zmenené záznamy (novšia úprava záznamu vyhrá). Raz za hodinu sa robí záloha do `zaloha/` (posledných 60).
 
+Klik na dom alebo tlačidlo „Dom“ otvorí stránku domu so sledovanými veličinami (elektrina, plyn, soľ a ďalšie, ktoré si používateľ pridá). Pri merači sa zapisuje stav a spotreba sa dopočíta, pri dávke pridané množstvo.
+
 Skúška bez Disku: `node tools/serve.mjs` a otvoriť `http://localhost:8080/?demo`, číta z lokálneho `data/` a ukladá do prehliadača.
 
 ## Dáta
 
-Na zdieľanom Disku: `garden.json` (mapa: miesto, druhy, referenčné body, merania, objekty, rastliny), `log/RRRR.json` (denník po rokoch), `photos/` a `podklady/`. Schéma je v [`schema/`](schema/), kontrola: `node tools/validate.mjs garden.json log/2026.json`.
+Na zdieľanom Disku: `garden.json` (mapa: miesto, druhy, referenčné body, merania, objekty, rastliny), `log/RRRR.json` (denník po rokoch), `dom.json` (veličiny a odpočty domu, vznikne pri prvom zápise), `photos/` a `podklady/`. Schéma je v [`schema/`](schema/), kontrola: `node tools/validate.mjs garden.json log/2026.json dom.json`.
 
 ## Nástroje (`tools/`)
 
@@ -31,7 +33,8 @@ Skripty pre Node.js na prípravu podkladov. Inštalácia: `cd tools && npm insta
 | `tree_detect.mjs [min_vyska] [okno]` | Kandidáti na stromy z mračna bodov (výška porastu, vrcholy, koruny) |
 | `render_trees.mjs [od] [do]` | Kontrolný obrázok úseku pozemku: ortofoto, hranice a kandidáti |
 | `init_garden.mjs` | Prvý `garden.json` z podkladov fázy 0 (prepisuje, len raz) |
-| `validate.mjs <garden.json> [log...]` | Kontrola voči schéme a odkazov medzi záznamami |
+| `home_calc.test.mjs` | Testy výpočtu spotreby: `node --test tools/home_calc.test.mjs` |
+| `validate.mjs <garden.json> [log...] [dom.json]` | Kontrola voči schéme a odkazov medzi záznamami |
 | `remote_zip.mjs list\|get` | Výpis a rozbalenie jedného súboru z veľkého ZIP na serveri bez stiahnutia celého archívu |
 
 Súradnice pozemku čítajú skripty z `data/site.local.json`, ktorý v repozitári nie je.

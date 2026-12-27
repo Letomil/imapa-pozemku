@@ -32,3 +32,18 @@ export class LocalSource {
     return this.v;
   }
 }
+
+// Ďalší súbor v ukážke (napr. dom.json), len v prehliadači.
+export class LocalFile {
+  user = "Demo";
+  constructor(name, empty) { this.key = `demo-${name.replace(/\.json$/, "")}`; this.empty = empty; }
+  read() { return JSON.parse(localStorage.getItem(this.key) || "null"); }
+  async loadGarden() { return this.read() || { data: this.empty(), version: 0 }; }
+  async remoteVersion() { return this.read()?.version || 0; }
+  async saveGarden(data) {
+    await new Promise((r) => setTimeout(r, 300));
+    const version = (this.read()?.version || 0) + 1;
+    localStorage.setItem(this.key, JSON.stringify({ data, version }));
+    return version;
+  }
+}

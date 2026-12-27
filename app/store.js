@@ -1,4 +1,4 @@
-// Stav garden.json, neuložené zmeny a bezpečné ukladanie.
+// Stav jedného súboru s dátami (garden.json alebo dom.json), neuložené zmeny a bezpečné ukladanie.
 // Pravidlá (schéma v1): záznam sa mení celý, novšie updatedAt vyhrá, nič sa nemaže.
 import { AuthError } from "./drive.js";
 
@@ -6,9 +6,10 @@ const COLS = ["species", "refPoints", "measurements", "features", "plants"];
 const RETRY_MS = 30e3;
 
 export class Store extends EventTarget {
-  constructor(source) {
+  constructor(source, cols = COLS) {
     super();
     this.source = source;
+    this.cols = cols;
     this.pkey = `pending:${source.key}`;
     this.pending = JSON.parse(localStorage.getItem(this.pkey) || "{}");
     this.state = "ok"; // ok | pending | saving | error | auth
@@ -24,7 +25,7 @@ export class Store extends EventTarget {
     const { data, version } = await this.source.loadGarden();
     this.garden = data;
     this.version = version;
-    merge(this.garden, this.pending);
+    merge(this.garden, this.pending, this.cols);
     this.emit("change");
     if (this.pendingCount()) this.save();
     else this.setState("ok");
@@ -72,7 +73,7 @@ export class Store extends EventTarget {
       if (rv !== this.version) {
         const remote = await this.source.loadGarden();
         base = remote.data;
-        const lost = merge(base, snapshot);
+        const lost = merge(base, snapshot, this.cols);
         if (lost.length) console.warn("Na Disku boli novšie úpravy týchto záznamov:", lost);
       }
       const v = await this.source.saveGarden(base);
@@ -81,7 +82,7 @@ export class Store extends EventTarget {
       for (const [col, recs] of Object.entries(snapshot))
         for (const [id, rec] of Object.entries(recs))
           if (this.pending[col]?.[id]?.updatedAt === rec.updatedAt) delete this.pending[col][id];
-      merge(this.garden, this.pending); // zmeny urobené počas ukladania
+      merge(this.garden, this.pending, this.cols); // zmeny urobené počas ukladania
       this.persist();
       this.emit("change");
       this.setState(this.pendingCount() ? "pending" : "ok");
@@ -111,9 +112,9 @@ export class Store extends EventTarget {
 }
 
 // Vloží záznamy z pending do garden; vráti tie, kde garden mal novší záznam (tie ostanú).
-function merge(garden, pending) {
+function merge(garden, pending, cols) {
   const lost = [];
-  for (const col of COLS) {
+  for (const col of cols) {
     const recs = pending[col];
     if (!recs) continue;
     const idx = new Map(garden[col].map((r, i) => [r.id, i]));

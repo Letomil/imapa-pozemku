@@ -75,6 +75,18 @@ export async function writeJson(id, data) {
   return Number((await r.json()).version);
 }
 
+// Vytvorí súbor aj s obsahom naraz, aby po výpadku neostal prázdny.
+export async function createJson(name, parent, data) {
+  const b = `imapa${crypto.randomUUID()}`;
+  const part = (json) => `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${json}\r\n`;
+  const r = await api(`${UP}/files?${qs({ uploadType: "multipart", fields: "id,version" })}`, {
+    method: "POST", headers: { "Content-Type": `multipart/related; boundary=${b}` },
+    body: `${part(JSON.stringify({ name, parents: [parent], mimeType: "application/json" }))}${part(JSON.stringify(data, null, 1))}--${b}--`,
+  });
+  const f = await r.json();
+  return { id: f.id, version: Number(f.version) };
+}
+
 export async function copy(id, name, parent) {
   const r = await api(`${API}/files/${id}/copy?${qs({ fields: "id" })}`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, parents: [parent] }),
@@ -140,20 +152,60 @@ export class DriveSource {
   remoteVersion() { return version(this.fileId); }
 
   async saveGarden(data) {
-    await this.backup().catch((e) => console.warn("Záloha zlyhala", e));
+    await this.backup(this.fileId, "garden", "lastBackup").catch((e) => console.warn("Záloha zlyhala", e));
     return writeJson(this.fileId, data);
   }
 
-  // Najviac raz za hodinu skopíruje garden.json do zaloha/, drží posledných N.
-  async backup() {
-    const last = Number(localStorage.getItem("lastBackup") || 0);
+  // Najviac raz za hodinu skopíruje súbor do zaloha/, z každého druhu drží posledných N.
+  async backup(fileId, prefix, key) {
+    const last = Number(localStorage.getItem(key) || 0);
     if (Date.now() - last < CONFIG.backupEveryMin * 60e3) return;
     let dir = await child(this.folderId, CONFIG.backupFolder);
     const dirId = dir ? dir.id : await createFolder(CONFIG.backupFolder, this.folderId);
     const stamp = new Date().toISOString().slice(0, 16).replace(":", "-");
-    await copy(this.fileId, `garden-${stamp}.json`, dirId);
-    localStorage.setItem("lastBackup", String(Date.now()));
-    const old = await list(`'${dirId}' in parents and trashed=false`, "id,name,createdTime", "createdTime desc");
+    await copy(fileId, `${prefix}-${stamp}.json`, dirId);
+    localStorage.setItem(key, String(Date.now()));
+    const old = (await list(`'${dirId}' in parents and trashed=false`, "id,name,createdTime", "createdTime desc")).filter((f) => f.name.startsWith(`${prefix}-`));
     for (const f of old.slice(CONFIG.backupKeep)) await trash(f.id);
+  }
+}
+
+// Ďalší súbor vedľa garden.json. Vznikne až pri prvom uložení, dovtedy platí predvolený obsah (verzia 0).
+export class DriveFile {
+  constructor(drive, name, empty) {
+    Object.assign(this, { drive, name, empty });
+    this.prefix = name.replace(/\.json$/, "");
+    this.key = `drive-${this.prefix}`;
+  }
+  get user() { return this.drive.user; }
+
+  // Pri dvoch súboroch s rovnakým menom platí pre všetkých ten najstarší.
+  async find() {
+    if (!this.fileId) {
+      const q = `'${this.drive.folderId}' in parents and name='${esc(this.name)}' and trashed=false`;
+      this.fileId = (await list(q, "id,createdTime", "createdTime"))[0]?.id;
+    }
+    return this.fileId;
+  }
+
+  async loadGarden() {
+    if (!(await this.find())) return { data: this.empty(), version: 0 };
+    const v = await version(this.fileId);
+    return { data: await readJson(this.fileId), version: v };
+  }
+
+  async remoteVersion() { return (await this.find()) ? version(this.fileId) : 0; }
+
+  async saveGarden(data) {
+    if (this.fileId) {
+      await this.drive.backup(this.fileId, this.prefix, `lastBackup-${this.prefix}`).catch((e) => console.warn("Záloha zlyhala", e));
+      return writeJson(this.fileId, data);
+    }
+    const made = await createJson(this.name, this.drive.folderId, data);
+    if ((await this.find()) !== made.id) {
+      await trash(made.id);
+      throw new Error("Súbor práve založil druhý telefón"); // ďalší pokus zmeny zlúči
+    }
+    return made.version;
   }
 }
