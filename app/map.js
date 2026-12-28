@@ -130,6 +130,7 @@ export function createMap(container) {
     onPick(cb) {
       ready.then(() => map.on("click", (e) => {
         if (map._editing) return;
+        if (this.pick3d) { cb(this.pick3d(e.point)); return; } // 3D pohľad (view3d.js)
         const { x, y } = e.point;
         const hit = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ["refs"] })[0]
           || map.queryRenderedFeatures(e.point, { layers: ["stems", "crowns-fill", "features-fill"] })[0];

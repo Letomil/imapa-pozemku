@@ -72,17 +72,30 @@ mapView.onPick((hit) => {
   else sheet.showFeature(hit.id);
 });
 
+// 3D pohľad (skúška): kód sa načíta až pri prvom zapnutí, voľba sa nepamätá.
+let want3d = false, view3d = null;
+async function set3d(on) {
+  want3d = on;
+  try {
+    await mapView.ready;
+    if (on) { const { createView3d } = await import("./view3d.js"); view3d ||= createView3d({ mapView, store, terrain, footprint }); }
+    view3d?.toggle(want3d);
+  } catch (e) { console.error(e); want3d = false; alert(`3D pohľad sa nepodarilo zapnúť (${e.message}).`); }
+}
+
 // Menu vrstiev: podklad, hranice KN, úprava hranice pozemku.
-let parcels = null;
+let parcels = null, terrain = null, footprint = null;
 const menu = $("#layers");
 function openMenu() {
   menu.innerHTML = `<h3>Podklad</h3>${Object.entries(CONFIG.bases).map(([id, b]) =>
     `<label><input type="radio" name="base" value="${id}"${mapView.base === id ? " checked" : ""}> ${b.name}</label>`).join("")}
     <h3>Zobraziť</h3><label><input type="checkbox" name="kn"${mapView.kn ? " checked" : ""}> Hranice z katastra (žltá)</label>
+    <label><input type="checkbox" name="d3"${want3d ? " checked" : ""}${terrain ? "" : " disabled"}> 3D pohľad (skúška)</label>
     <button type="button" class="edit">Upraviť hranicu pozemku</button>`;
   menu.hidden = false;
   menu.querySelectorAll("[name=base]").forEach((r) => (r.onchange = () => mapView.setBase(r.value)));
   menu.querySelector("[name=kn]").onchange = (e) => mapView.setKn(e.target.checked);
+  menu.querySelector("[name=d3]").onchange = (e) => set3d(e.target.checked);
   menu.querySelector(".edit").onclick = () => { menu.hidden = true; startBoundaryEdit(); };
 }
 mapView.map.addControl(new ButtonControl("◧", "Vrstvy a podklad", () => (menu.hidden ? openMenu() : (menu.hidden = true))), "top-right");
@@ -122,9 +135,10 @@ async function start() {
     const site = store.garden.site;
     const [kn, house] = await Promise.all([source.loadJson(site.parcels.file), source.loadJson(site.house.footprint)]);
     parcels = kn;
+    footprint = house;
     mapView.setParcels(kn);
     mapView.setHouse(house);
-    source.loadJson(site.terrain.file).then((t) => { mapView.setContours(contours(t)); zAt = terrainZ(t); }).catch((e) => console.warn("Terén", e));
+    source.loadJson(site.terrain.file).then((t) => { terrain = t; mapView.setContours(contours(t)); zAt = terrainZ(t); }).catch((e) => console.warn("Terén", e));
     $("#msg").textContent = "";
     $("#home-open").hidden = false;
     home.load(); // na pozadí, aby sa dopísali aj zápisy odložené v telefóne
