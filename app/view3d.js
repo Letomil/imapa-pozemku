@@ -1,7 +1,8 @@
-// Skúška 3D pohľadu (IM18): terén z DMR, stromy a dom ako telesá priamo v MapLibre, bez ďalšej knižnice.
+// Skúška 3D pohľadu (IM18): terén z DMR a dom priamo v MapLibre, stromy cez three.js (trees3d.js).
 // Načíta sa až po zapnutí v menu. Po vypnutí odstráni všetko, čo do mapy pridal.
 import { STATUS } from "./config.js";
-import { toLngLat, toSJTSK, geomToLngLat, circle } from "./geo.js";
+import { toLngLat, toSJTSK, geomToLngLat } from "./geo.js";
+import { createTreeLayer, treeModel, SUN } from "./trees3d.js";
 
 const HOUSE_H = 4; // výška domu nad podlahou v m, zatiaľ plochá strecha
 const PITCH = 60, MAX_PITCH = 75;
@@ -9,9 +10,9 @@ const TEST_TREES = 100, TEST_MS = 8000;
 // MapLibre osadí teleso podľa výšky v jeho strede, zvlášť v každej dlaždici, kam zasahuje. Aby to vyšlo rovnako
 // (inak má dom na hranici dlaždíc dve strechy), dom je vo väčších dlaždiciach (HOUSE_ZOOM, presnosť 0,1 m), aby ho
 // ich okraj neodrezal, a výšky celého pozemku sú v jednej dlaždici: 1024 px pri zoome 13 je asi 3 m na bod.
-const DEM_ZOOM = 13, HOUSE_ZOOM = 15, SOLID = { type: "geojson", tolerance: 0 };
-const LAYERS = ["house-3d", "trees-3d"], SOURCES = ["house-3d", "trees-3d", "dmr"];
-const TRUNK = "#6d4c41", SKY = "#cfe8f7";
+const DEM_ZOOM = 13, HOUSE_ZOOM = 15, EMPTY = { type: "FeatureCollection", features: [] };
+const LAYERS = ["shadows-3d", "status-3d", "house-3d", "trees-3d"], SOURCES = ["shadows-3d", "house-3d", "dmr"];
+const SKY = "#cfe8f7";
 
 // ---------- Terén ----------
 // Výšky sú len v úzkom páse. Okolo sa dopočítajú váženým priemerom okrajov pásu a ešte ďalej
@@ -61,25 +62,12 @@ function demProtocol(zAt, base, center) {
 }
 
 // ---------- Stromy ----------
-// Tvar koruny: polomery vrstiev zdola nahor ako podiel polomeru koruny; from = kde koruna začína (podiel výšky).
-const SHAPES = {
-  gulata: { from: 0.25, r: [0.62, 0.95, 1, 0.82, 0.45] },
-  kuzel: { from: 0.18, r: [1, 0.8, 0.6, 0.4, 0.18] },
-  ker: { from: 0, r: [0.8, 1, 0.7] },
-  palmeta: { from: 0.2, r: [1, 1, 1] },
-};
-const shade = (hex, k) => "#" + [1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k)).toString(16).padStart(2, "0")).join("");
-
-function treeModel(p, species) {
-  const size = p.sizes?.at(-1), h = size?.height_m || species?.typicalHeight_m || 3;
-  const r = (size?.crown_m || species?.typicalCrown_m || 2) / 2, color = STATUS[p.status]?.color || "#ffffff";
-  const tr = Math.max(0.12, Math.min(0.3, h * 0.025));
-  const { x, y } = p.position, base = { id: p.id, x, y };
-  if (p.status === "vyrubany") return { ...base, parts: [{ r: Math.max(tr, 0.25), z0: 0, z1: 0.4, color }] }; // len peň
-  const s = SHAPES[species?.shape3d] || SHAPES.gulata, z = h * s.from, dz = (h - z) / s.r.length;
-  const parts = s.r.map((k, i) => ({ r: r * k, z0: z + i * dz, z1: z + (i + 1) * dz, color: shade(color, 0.72 + (0.4 * i) / s.r.length) }));
-  if (z > 0) parts.unshift({ r: tr, z0: 0, z1: z + dz / 2, color: TRUNK });
-  return { ...base, parts };
+// Tieň na zemi: elipsa pretiahnutá od slnka, vystretá po teréne.
+function shadow(t) {
+  const len = Math.hypot(SUN[0], SUN[1]), ux = -SUN[0] / len, uy = -SUN[1] / len, reach = (t.h * len) / SUN[2];
+  const c = t.blobs.length ? reach * 0.5 : reach * 0.4, a = t.blobs.length ? t.r + reach * 0.22 : reach * 0.4, b = t.blobs.length ? t.r * 0.95 : 0.2;
+  const ring = Array.from({ length: 25 }, (_, i) => { const k = (i % 24) * 0.2618, p = c + Math.cos(k) * a, q = Math.sin(k) * b; return toLngLat([t.x + ux * p - uy * q, t.y + uy * p + ux * q]); });
+  return { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } };
 }
 
 // Vymyslené stromy na skúšku výkonu, len v pamäti: medzi susednými skutočnými stromami.
@@ -97,7 +85,8 @@ export function createView3d({ mapView, store, terrain, footprint }) {
   const zAt = heightField(terrain);
   const base = Math.floor(Math.min(...terrain.points.map((p) => p[2]))); // výšky v mape sú od najnižšieho bodu
   const mid = (k) => { const v = terrain.points.map((p) => p[k]); return (Math.min(...v) + Math.max(...v)) / 2; };
-  maplibregl.addProtocol("dmr", demProtocol(zAt, base, [mid(0), mid(1)]));
+  const center = [mid(0), mid(1)], treeLayer = createTreeLayer("trees-3d", center, (x, y) => zAt(x, y) - base);
+  maplibregl.addProtocol("dmr", demProtocol(zAt, base, center));
 
   const houseRings = footprint.features.filter((f) => f.properties.category === "dom").flatMap((f) => f.geometry.coordinates.map((poly) => poly[0]));
   const corners = houseRings.flatMap((ring) => ring.slice(1)); // priemer rohov je stred, podľa ktorého MapLibre teleso osadí
@@ -110,11 +99,9 @@ export function createView3d({ mapView, store, terrain, footprint }) {
     const species = new Map(store.garden.species.map((s) => [s.id, s]));
     const plants = store.garden.plants.filter((p) => !p.voided);
     trees = [...plants, ...extraTrees(plants, extra)].map((p) => treeModel(p, species.get(p.speciesId)));
-    map.getSource("trees-3d")?.setData({ type: "FeatureCollection", features: trees.flatMap((t) => t.parts.map((q) => ({
-      type: "Feature", geometry: circle(t.x, t.y, q.r, 10), properties: { z0: q.z0, z1: q.z1, color: q.color } }))) });
-    return plants.length;
+    treeLayer.setTrees(trees);
+    map.getSource("shadows-3d")?.setData({ type: "FeatureCollection", features: trees.map(shadow) });
   }
-  const onChange = () => { drawTrees(); };
 
   // ---------- Klik ----------
   // queryRenderedFeatures pri telesách a bodoch neráta s výškou terénu, preto sa premietnu na obrazovku tu.
@@ -141,16 +128,19 @@ export function createView3d({ mapView, store, terrain, footprint }) {
       return { x: (m[0] * a + m[4] * b + m[8] * z + m[12]) / w, y: (m[1] * a + m[5] * b + m[9] * z + m[13]) / w, w };
     };
     const perM = t.cameraToCenterDistance * t._pixelPerMeter; // veľkosť 1 m v pixeloch = perM / w
-    const flat = Math.max(Math.cos((map.getPitch() * Math.PI) / 180), 0.15); // vodorovný kruh je pri sklone sploštený
     let best = null;
     const hit = (w, props) => { if (w > 0 && (!best || w < best.w)) best = { w, props }; };
     for (const tree of trees) {
       if (!tree.id) continue;
       const g = zAt(tree.x, tree.y) - base;
-      for (const q of tree.parts) {
-        const a = project(tree.x, tree.y, g + q.z0), b = project(tree.x, tree.y, g + q.z1), r = Math.max((q.r * perM) / a.w, 6);
-        const dy = Math.max(b.y - point.y, 0, point.y - a.y) / flat;
-        if (Math.hypot(point.x - (a.x + b.x) / 2, dy) < r) hit(a.w, { kind: "plant", id: tree.id });
+      for (const q of tree.blobs) {
+        const c = project(tree.x + q.x, tree.y + q.y, g + q.z);
+        if (Math.hypot(point.x - c.x, point.y - c.y) < (perM * (q.r + q.rz)) / 2 / c.w) hit(c.w, { kind: "plant", id: tree.id });
+      }
+      for (const q of tree.limbs) {
+        const [a, b] = [q.a, q.b].map((p) => project(tree.x + p[0], tree.y + p[1], g + Math.max(p[2], 0)));
+        const dx = b.x - a.x, dy = b.y - a.y, k = Math.min(Math.max(((point.x - a.x) * dx + (point.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0), 1);
+        if (Math.hypot(point.x - a.x - k * dx, point.y - a.y - k * dy) < Math.max((perM * q.ra) / a.w, 6)) hit(a.w, { kind: "plant", id: tree.id });
       }
     }
     const ground = zAt(...houseC) - base - 1;
@@ -239,15 +229,18 @@ export function createView3d({ mapView, store, terrain, footprint }) {
     tilted = false;
     on = true;
     map.addSource("dmr", { type: "raster-dem", tiles: ["dmr://{z}/{x}/{y}"], tileSize: 256, maxzoom: DEM_ZOOM, encoding: "terrarium" });
-    map.addSource("trees-3d", { ...SOLID, data: { type: "FeatureCollection", features: [] } });
-    map.addSource("house-3d", { ...SOLID, maxzoom: HOUSE_ZOOM, data: { type: "Feature", properties: {},
+    map.addSource("shadows-3d", { type: "geojson", data: EMPTY });
+    map.addSource("house-3d", { type: "geojson", tolerance: 0, maxzoom: HOUSE_ZOOM, data: { type: "Feature", properties: {},
       geometry: geomToLngLat({ type: "MultiPolygon", coordinates: houseRings.map((ring) => [ring]) }) } });
     map.addLayer({ id: "house-3d", type: "fill-extrusion", source: "house-3d",
       paint: { "fill-extrusion-color": "#e8d5c4", "fill-extrusion-height": houseTop - zAt(...houseC) } }, "labels");
-    map.addLayer({ id: "trees-3d", type: "fill-extrusion", source: "trees-3d",
-      paint: { "fill-extrusion-color": ["get", "color"], "fill-extrusion-base": ["get", "z0"], "fill-extrusion-height": ["get", "z1"] } }, "labels");
+    map.addLayer({ id: "shadows-3d", type: "fill", source: "shadows-3d", paint: { "fill-color": "#0d1a08", "fill-opacity": 0.3, "fill-antialias": false } }, "crowns-sel");
+    // Koruny sú zelené, stav stromu ukazuje krúžok na zemi.
+    map.addLayer({ id: "status-3d", type: "line", source: "crowns", paint: { "line-width": ["interpolate", ["linear"], ["zoom"], 17, 1.2, 20, 3.5],
+      "line-color": ["match", ["get", "status"], ...Object.entries(STATUS).flatMap(([k, v]) => [k, v.color]), "#ffffff"] } }, "crowns-sel");
+    map.addLayer(treeLayer.layer, "labels");
     drawTrees();
-    store.addEventListener("change", onChange);
+    store.addEventListener("change", drawTrees);
     map._elevationFreeze = false; // ostáva zapnuté po animácii, ktorú prerušilo vypnutie 3D
     map.setTerrain({ source: "dmr" });
     map.setMaxPitch(MAX_PITCH);
@@ -271,7 +264,7 @@ export function createView3d({ mapView, store, terrain, footprint }) {
     map.off("data", onDem);
     panel?.remove();
     mapView.pick3d = null;
-    store.removeEventListener("change", onChange);
+    store.removeEventListener("change", drawTrees);
     map.stop();
     map.setTerrain(null);
     for (const id of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
