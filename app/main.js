@@ -78,7 +78,7 @@ async function set3d(on) {
   want3d = on;
   try {
     await mapView.ready;
-    if (on) { const { createView3d } = await import("./view3d.js"); view3d ||= createView3d({ mapView, store, terrain, footprint }); }
+    if (on) { const { createView3d } = await import("./view3d.js"); view3d ||= createView3d({ mapView, store, source, terrain, footprint }); }
     view3d?.toggle(want3d);
   } catch (e) { console.error(e); want3d = false; alert(`3D pohľad sa nepodarilo zapnúť (${e.message}).`); }
 }

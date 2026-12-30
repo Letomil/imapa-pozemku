@@ -142,6 +142,7 @@ export class DriveSource {
   }
 
   async loadJson(path) { return readJson(await this.resolve(path)); }
+  async loadBinary(path) { return (await api(`${API}/files/${await this.resolve(path)}?${qs({ alt: "media" })}`)).arrayBuffer(); }
 
   // Verzia sa číta pred obsahom: ak medzitým niekto zapíše, ďalšie uloženie to zistí a zlúči.
   async loadGarden() {

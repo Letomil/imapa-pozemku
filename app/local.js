@@ -7,11 +7,14 @@ export class LocalSource {
 
   async open() {}
 
-  async loadJson(path) {
+  async loadJson(path) { return (await this.find(path)).json(); }
+  async loadBinary(path) { return (await this.find(path)).arrayBuffer(); }
+
+  async find(path) {
     const name = path.split("/").pop();
     for (const p of [`data/${path}`, `data/${name}`, `data/raw/${name}`]) {
       const r = await fetch(p);
-      if (r.ok) return r.json();
+      if (r.ok) return r;
     }
     throw new Error(`Chýba ${path}`);
   }

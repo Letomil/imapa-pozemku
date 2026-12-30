@@ -1,17 +1,19 @@
-// Skúška 3D pohľadu (IM18): terén z DMR a dom priamo v MapLibre, stromy cez three.js (trees3d.js).
+// Skúška 3D pohľadu (IM18, IM19): terén z DMR priamo v MapLibre, stromy a dom cez three.js (trees3d.js, house3d.js).
 // Načíta sa až po zapnutí v menu. Po vypnutí odstráni všetko, čo do mapy pridal.
-import { STATUS } from "./config.js";
+import { STATUS, SUN } from "./config.js";
 import { toLngLat, toSJTSK, geomToLngLat } from "./geo.js";
-import { createTreeLayer, treeModel, SUN } from "./trees3d.js";
+import { createTreeLayer, treeModel } from "./trees3d.js";
+import { readHouse, houseMesh } from "./house3d.js";
 
-const HOUSE_H = 4; // výška domu nad podlahou v m, zatiaľ plochá strecha
+const HOUSE_H = 4; // výška náhradného hranola nad podlahou v m, keď model domu chýba alebo je starý
 const PITCH = 60, MAX_PITCH = 75;
 const TEST_TREES = 100, TEST_MS = 8000;
-// MapLibre osadí teleso podľa výšky v jeho strede, zvlášť v každej dlaždici, kam zasahuje. Aby to vyšlo rovnako
+// Náhradný hranol domu: MapLibre osadí teleso podľa výšky v jeho strede, zvlášť v každej dlaždici, kam zasahuje. Aby to vyšlo rovnako
 // (inak má dom na hranici dlaždíc dve strechy), dom je vo väčších dlaždiciach (HOUSE_ZOOM, presnosť 0,1 m), aby ho
 // ich okraj neodrezal, a výšky celého pozemku sú v jednej dlaždici: 1024 px pri zoome 13 je asi 3 m na bod.
 const DEM_ZOOM = 13, HOUSE_ZOOM = 15, EMPTY = { type: "FeatureCollection", features: [] };
 const LAYERS = ["shadows-3d", "status-3d", "house-3d", "trees-3d"], SOURCES = ["shadows-3d", "house-3d", "dmr"];
+const FLAT_HOUSE = ["house-fill", "house-line"]; // obrys domu z 2D, v 3D by trčal spod múrov
 const SKY = "#cfe8f7";
 
 // ---------- Terén ----------
@@ -80,7 +82,7 @@ function extraTrees(plants, total) {
   return out;
 }
 
-export function createView3d({ mapView, store, terrain, footprint }) {
+export function createView3d({ mapView, store, source, terrain, footprint }) {
   const { map } = mapView;
   const zAt = heightField(terrain);
   const base = Math.floor(Math.min(...terrain.points.map((p) => p[2]))); // výšky v mape sú od najnižšieho bodu
@@ -95,12 +97,48 @@ export function createView3d({ mapView, store, terrain, footprint }) {
 
   let on = false, trees = [], extra = 0, panel = null;
 
+  // ---------- Dom ----------
+  // faces: rovinné plochy na klikanie, body v S-JTSK a výška od nuly mapy.
+  let house = null, houseLoad = null, faces = [];
+
+  function loadHouse() {
+    const { house: site } = store.garden.site;
+    houseLoad ||= source.loadBinary(site.model).then((buffer) => {
+      house = readHouse(buffer, site);
+      faces = house.parts.flatMap((part) => {
+        const feature = part.category !== "dom" && store.garden.features.find((f) => f.type === part.category && !f.voided && !f.validTo);
+        const props = feature ? { kind: "feature", id: feature.id } : { kind: "house" }; // letná kuchyňa má vlastnú kartu ako v 2D
+        return part.meshes.flatMap(({ pos }) => pos.flatMap((_, i) => (i % 3 ? [] : [{ props, points: pos.slice(i, i + 3).map(([x, y, z]) => [x, y, z - base]) }])));
+      });
+      treeLayer.add(houseMesh(house, center, base));
+      if (on) drawShadows();
+    }).catch((e) => {
+      console.warn("Model domu", e);
+      houseLoad = null; // pri ďalšom zapnutí skúsiť znova
+      if (on) drawBox();
+    });
+  }
+
+  function drawBox() {
+    const lo = zAt(...houseC) - base - 1, hi = houseTop - base, at = (p, z) => [p[0], p[1], z];
+    faces = houseRings.flatMap((ring) => [ring.map((p) => at(p, hi)), ...ring.slice(1).map((p, i) => [at(ring[i], lo), at(p, lo), at(p, hi), at(ring[i], hi)])]).map((points) => ({ props: { kind: "house" }, points }));
+    map.addSource("house-3d", { type: "geojson", tolerance: 0, maxzoom: HOUSE_ZOOM, data: { type: "Feature", properties: {},
+      geometry: geomToLngLat({ type: "MultiPolygon", coordinates: houseRings.map((ring) => [ring]) }) } });
+    map.addLayer({ id: "house-3d", type: "fill-extrusion", source: "house-3d",
+      paint: { "fill-extrusion-color": "#e8d5c4", "fill-extrusion-height": houseTop - zAt(...houseC) } }, "trees-3d");
+  }
+
+  function drawShadows() {
+    const dom = house ? [{ type: "Feature", properties: {}, geometry: geomToLngLat({ type: "MultiPolygon", coordinates: house.shadow }) }] : [];
+    map.getSource("shadows-3d")?.setData({ type: "FeatureCollection", features: [...dom, ...trees.map(shadow)] });
+  }
+
   function drawTrees() {
     const species = new Map(store.garden.species.map((s) => [s.id, s]));
     const plants = store.garden.plants.filter((p) => !p.voided);
     trees = [...plants, ...extraTrees(plants, extra)].map((p) => treeModel(p, species.get(p.speciesId)));
     treeLayer.setTrees(trees);
-    map.getSource("shadows-3d")?.setData({ type: "FeatureCollection", features: trees.map(shadow) });
+    drawShadows();
   }
 
   // ---------- Klik ----------
@@ -143,11 +181,9 @@ export function createView3d({ mapView, store, terrain, footprint }) {
         if (Math.hypot(point.x - a.x - k * dx, point.y - a.y - k * dy) < Math.max((perM * q.ra) / a.w, 6)) hit(a.w, { kind: "plant", id: tree.id });
       }
     }
-    const ground = zAt(...houseC) - base - 1;
-    for (const ring of houseRings) {
-      const lo = ring.map((p) => project(p[0], p[1], ground)), hi = ring.map((p) => project(p[0], p[1], houseTop - base));
-      const faces = [hi, ...ring.slice(1).map((_, i) => [lo[i], lo[i + 1], hi[i + 1], hi[i]])];
-      for (const f of faces) if (inside(point, f)) hit(Math.min(...f.map((p) => p.w)), { kind: "house" });
+    for (const { points, props } of faces) {
+      const f = points.map((p) => project(...p));
+      if (f.every((p) => p.w > 0) && inside(point, f)) hit(depthAt(point, f), props);
     }
     return best?.props;
   }
@@ -230,16 +266,14 @@ export function createView3d({ mapView, store, terrain, footprint }) {
     on = true;
     map.addSource("dmr", { type: "raster-dem", tiles: ["dmr://{z}/{x}/{y}"], tileSize: 256, maxzoom: DEM_ZOOM, encoding: "terrarium" });
     map.addSource("shadows-3d", { type: "geojson", data: EMPTY });
-    map.addSource("house-3d", { type: "geojson", tolerance: 0, maxzoom: HOUSE_ZOOM, data: { type: "Feature", properties: {},
-      geometry: geomToLngLat({ type: "MultiPolygon", coordinates: houseRings.map((ring) => [ring]) }) } });
-    map.addLayer({ id: "house-3d", type: "fill-extrusion", source: "house-3d",
-      paint: { "fill-extrusion-color": "#e8d5c4", "fill-extrusion-height": houseTop - zAt(...houseC) } }, "labels");
     map.addLayer({ id: "shadows-3d", type: "fill", source: "shadows-3d", paint: { "fill-color": "#0d1a08", "fill-opacity": 0.3, "fill-antialias": false } }, "crowns-sel");
     // Koruny sú zelené, stav stromu ukazuje krúžok na zemi.
     map.addLayer({ id: "status-3d", type: "line", source: "crowns", paint: { "line-width": ["interpolate", ["linear"], ["zoom"], 17, 1.2, 20, 3.5],
       "line-color": ["match", ["get", "status"], ...Object.entries(STATUS).flatMap(([k, v]) => [k, v.color]), "#ffffff"] } }, "crowns-sel");
     map.addLayer(treeLayer.layer, "labels");
+    for (const id of FLAT_HOUSE) map.setLayoutProperty(id, "visibility", "none");
     drawTrees();
+    loadHouse();
     store.addEventListener("change", drawTrees);
     map._elevationFreeze = false; // ostáva zapnuté po animácii, ktorú prerušilo vypnutie 3D
     map.setTerrain({ source: "dmr" });
@@ -269,6 +303,7 @@ export function createView3d({ mapView, store, terrain, footprint }) {
     map.setTerrain(null);
     for (const id of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
     for (const id of SOURCES) if (map.getSource(id)) map.removeSource(id);
+    for (const id of FLAT_HOUSE) map.setLayoutProperty(id, "visibility", "visible");
     map.dragRotate._mousePitch.disable();
     map.jumpTo({ pitch: 0 });
     map.setMaxPitch(null);
@@ -283,6 +318,17 @@ export function createView3d({ mapView, store, terrain, footprint }) {
       try { enable(); } catch (e) { disable(); throw e; } // nenechať mapu napoly v 3D
     },
   };
+}
+
+// Vzdialenosť plochy v mieste kliknutia: pri rovinnej ploche sa 1/w na obrazovke mení lineárne.
+function depthAt(p, f) {
+  for (let i = 2; i < f.length; i++) {
+    const [a, b, c] = [f[0], f[i - 1], f[i]], d = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+    if (Math.abs(d) < 1e-3) continue;
+    const u = ((p.x - a.x) * (c.y - a.y) - (c.x - a.x) * (p.y - a.y)) / d, v = ((b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y)) / d;
+    return 1 / ((1 - u - v) / a.w + u / b.w + v / c.w);
+  }
+  return Math.min(...f.map((q) => q.w));
 }
 
 function inside(p, ring) {

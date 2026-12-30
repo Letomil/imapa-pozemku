@@ -1,6 +1,6 @@
 // Prevod modelu domu STEP -> GLB (3D) a GeoJSON pôdorys v S-JTSK (2D).
 // Vstupy: data/site.local.json (stepFile, ignoreBodies, zFloorBpv), data/georef.json
-// Výstupy: data/house.glb, data/house_footprint.geojson
+// Výstupy: data/house_step.glb, data/house_step_footprint.geojson (appka ich nečíta, sú podkladom pre house_roofs.mjs)
 // GLB je v lokálnych súradniciach modelu v metroch (glTF: Y hore, -Z = +Y modelu); osadenie robí appka podľa georef.json.
 import fs from "node:fs";
 import occtimportjs from "occt-import-js";
@@ -73,7 +73,7 @@ json = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 0x20)]);
 const header = Buffer.alloc(12); header.writeUInt32LE(0x46546c67, 0); header.writeUInt32LE(2, 4);
 header.writeUInt32LE(12 + 8 + json.length + 8 + binBuf.length, 8);
 const chunk = (buf, type) => { const h = Buffer.alloc(8); h.writeUInt32LE(buf.length, 0); h.writeUInt32LE(type, 4); return Buffer.concat([h, buf]); };
-fs.writeFileSync(new URL("data/house.glb", root), Buffer.concat([header, chunk(json, 0x4e4f534a), chunk(binBuf, 0x004e4942)]));
+fs.writeFileSync(new URL("data/house_step.glb", root), Buffer.concat([header, chunk(json, 0x4e4f534a), chunk(binBuf, 0x004e4942)]));
 
 // ---------- 2D pôdorys v S-JTSK ----------
 const th = georef.rotationDeg * Math.PI / 180, [ox, oy] = georef.originSJTSK;
@@ -100,7 +100,7 @@ const features = Object.entries(byCat).map(([cat, polys]) => {
     geometry: { type: "MultiPolygon", coordinates: u.map((poly) => poly.map((ring) => ring.map(([x, y]) => m2s(x, y)))) },
   };
 });
-fs.writeFileSync(new URL("data/house_footprint.geojson", root), JSON.stringify({ type: "FeatureCollection", crs: { type: "name", properties: { name: "EPSG:5514" } }, features }));
+fs.writeFileSync(new URL("data/house_step_footprint.geojson", root), JSON.stringify({ type: "FeatureCollection", crs: { type: "name", properties: { name: "EPSG:5514" } }, features }));
 
-console.log(`GLB: ${bodies.length} telies, ${(fs.statSync(new URL("data/house.glb", root)).size / 1e6).toFixed(2)} MB`);
+console.log(`GLB: ${bodies.length} telies, ${(fs.statSync(new URL("data/house_step.glb", root)).size / 1e6).toFixed(2)} MB`);
 features.forEach((f) => console.log(`2D ${f.properties.category}: ${f.geometry.coordinates.length} plôch`));

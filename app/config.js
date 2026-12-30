@@ -36,3 +36,6 @@ export const FEATURE_COLOR = {
   schody: "#90a4ae", zumpa: "#4db6ac", spevnena_plocha: "#b0bec5", foliovnik: "#e0f7fa", parenisko: "#c5e1a5",
   zahon: "#8bc34a", chodnik: "#d7ccc8", plot: "#795548", potrubie: "#29b6f6", stol: "#ffcc80", ine: "#eeeeee",
 };
+
+// Smer k slnku v 3D pohľade (x východ, y sever, z hore). Tieň domu je v house.glb: po zmene spustiť tools/house_roofs.mjs.
+export const SUN = [-0.5, -0.45, 0.85];

@@ -27,7 +27,8 @@ Skripty pre Node.js na prípravu podkladov. Inštalácia: `cd tools && npm insta
 | `step_footprint.mjs <subor.stp> <vystup.svg>` | Pôdorys telies ako SVG |
 | `fit_house.mjs` | Osadí model domu do S-JTSK podľa rohov strechy z ortofota, zapíše `data/georef.json` |
 | `overlay_check.mjs` | Kontrolný náhľad: ortofoto, hranice KN a osadený model |
-| `step_to_gltf.mjs` | Prevod modelu domu na `house.glb` (3D) a `house_footprint.geojson` (2D pôdorys v S-JTSK) |
+| `step_to_gltf.mjs` | Prevod modelu domu zo STEP na `house_step.glb` a `house_step_footprint.geojson` (podklad pre `house_roofs.mjs`) |
+| `house_roofs.mjs` | Z mračna bodov a `data/house_roofs.json` pripraví dom s rovnými strechami `house.glb` (3D) a `house_footprint.geojson` (2D pôdorys, dvor zvlášť) a vypíše odchýlku od skenu |
 | `sample_dmr.mjs [krok] [buffer]` | Výšky terénu DMR 6.0 v mriežke nad pozemkom cez službu ZBGIS |
 | `laz_extract.mjs <priecinok> [buffer]` | Z LAZ súborov LLS vyberie body nad pozemkom |
 | `tree_detect.mjs [min_vyska] [okno]` | Kandidáti na stromy z mračna bodov (výška porastu, vrcholy, koruny) |
