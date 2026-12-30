@@ -1,5 +1,5 @@
 // Model domu so skutočným tvarom striech z laserového skenu: niekoľko rovných plôch namiesto siete bodov.
-// Vstupy: data/house_roofs.json (časti domu, múry, strany, ku ktorým strecha klesá, farby, okná, dvere, dlažba), data/lls_plot_points.json (trieda 6 = budovy),
+// Vstupy: data/house_roofs.json (časti domu, múry, strany, ku ktorým strecha klesá, farby, okná, dvere, dlažba, záhradka, schody, úpravy terénu), data/lls_plot_points.json (trieda 6 = budovy),
 //         data/house_step_footprint.geojson (pôdorys zo step_to_gltf.mjs), data/terrain_dmr6.json, data/georef.json, data/site.local.json, ortofoto
 // Výstupy: data/house.glb (3D model pre appku) a data/house_footprint.geojson (pôdorys domu bez dvora, dvor je samostatne)
 // Osi sú miestne osi modelu v metroch: x od ulice dozadu, y k SZ susedovi, výška od podlahy. Použitie: node tools/house_roofs.mjs
@@ -252,6 +252,31 @@ for (const s of sections) {
   paint(s, s.hex, roof);
 }
 
+// ---------- Okolie domu ----------
+// Záhradka v betónovom múriku a vonkajšie schody. Nie sú v obryse domu ani v porovnaní so skenom.
+const prism = ([x0, y0, x1, y1], low, top) => [...quad(...box([x0, y0, x1, y1]).map((p) => [...p, top])), ...box([x0, y0, x1, y1]).flatMap((p, i, r) => { const q = r[(i + 1) % 4]; return quad([...p, low], [...q, low], [...q, top], [...p, top]); })];
+const BUILD = {
+  garden(s) {
+    const [x0, y0, x1, y1] = s.rect, t = s.thick, { low, top, soil } = s, c = s.colors;
+    for (const r of [[x0, y0, x0 + t, y1], [x1 - t, y0, x1, y1], [x0 + t, y0, x1 - t, y0 + t], [x0 + t, y1 - t, x1 - t, y1]]) paint(s, c.wall, prism(r, low, top));
+    paint(s, c.soil, quad(...box([x0 + t, y0 + t, x1 - t, y1 - t]).map((p) => [...p, soil])));
+    const n = s.rows.count, step = (y1 - y0 - 2 * t) / n, w = s.rows.width / 2, a = x0 + t + 0.3, b = x1 - t - 0.3, h = soil + s.rows.height;
+    for (let i = 0; i < n; i++) { // riadok: nízky hrebeň so skosenými koncami
+      const y = y0 + t + step * (i + 0.5), [A, B, C, D] = [[a, y - w, soil], [b, y - w, soil], [b, y + w, soil], [a, y + w, soil]], [E, F, G, H] = [[a + w, y - w / 2, h], [b - w, y - w / 2, h], [b - w, y + w / 2, h], [a + w, y + w / 2, h]];
+      paint(s, c.rows[i % c.rows.length], [...quad(E, F, G, H), ...quad(A, B, F, E), ...quad(B, C, G, F), ...quad(C, D, H, G), ...quad(D, A, E, H)]);
+    }
+  },
+  stairs(s) { // stúpajú v smere +x
+    const [x0, y0, x1, y1] = s.rect, run = (x1 - x0) / s.steps, rise = (s.top - s.bottom) / s.steps;
+    for (let i = 0; i < s.steps; i++) {
+      const z = s.bottom + rise * (i + 1), a = x0 + run * i, under = i ? z - rise : s.low, r = box([a, y0, x1, y1]);
+      paint(s, s.colors.top, quad(...box([a, y0, a + run, y1]).map((p) => [...p, z])));
+      paint(s, s.colors.side, r.flatMap((p, k) => { const q = r[(k + 1) % 4]; return quad([...p, under], [...q, under], [...q, z], [...p, z]); }));
+    }
+  },
+};
+const around = (cfg.around || []).map((c) => { const s = { ...c, paint: new Map() }; BUILD[c.type](s); return s; });
+
 // ---------- Dlažba ----------
 // Dlaždice vo vnútri obrysu, zoskupené podľa farby. Kreslí sa len v 3D pohľade ako plocha na teréne.
 const paving = (cfg.paving || []).flatMap((p) => {
@@ -280,7 +305,7 @@ const shadow = pc.union(...sections.flatMap((s) => s.faces.map((f) => [mm(hull([
 
 // ---------- GLB ----------
 const bin = [], gltf = { asset: { version: "2.0", generator: "iMapa pozemku house_roofs.mjs" }, scene: 0, scenes: [{ name: "dom", nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [],
-  extras: { kind: "imapa-roofs", version: 1, units: "m", up: "Y", modelAxes: "glTF X = model X (od ulice dozadu), glTF -Z = model Y (k SZ susedovi)", zFloorBpv: site.zFloorBpv, sun: SUN, shadow, paving } };
+  extras: { kind: "imapa-roofs", version: 1, units: "m", up: "Y", modelAxes: "glTF X = model X (od ulice dozadu), glTF -Z = model Y (k SZ susedovi)", zFloorBpv: site.zFloorBpv, sun: SUN, shadow, paving, ground: (cfg.ground || []).map((g) => ({ ring: box(g.area), ...(g.z !== undefined && { z: g.z }) })) } };
 let bytes = 0;
 function material(hex) {
   let i = gltf.materials.findIndex((m) => m.name === hex);
@@ -304,7 +329,7 @@ function primitive(tris, hex) {
   const range = (pick) => [0, 1, 2].map((k) => Math.fround(pos.reduce((m, v, i) => (i % 3 === k ? pick(m, v) : m), pos[k])));
   return { attributes: { POSITION: add(pos, { min: range(Math.min), max: range(Math.max) }), NORMAL: add(nor) }, material: material(hex) };
 }
-for (const s of sections) {
+for (const s of [...sections, ...around]) {
   const primitives = [...s.paint].map(([hex, tris]) => primitive(tris, hex));
   gltf.meshes.push({ name: s.name, primitives });
   gltf.scenes[0].nodes.push(gltf.nodes.push({ name: s.name, mesh: gltf.meshes.length - 1, extras: { category: s.category } }) - 1);

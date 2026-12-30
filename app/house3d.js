@@ -3,7 +3,8 @@
 import { SUN } from "./config.js";
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js";
 
-// Vráti { parts: [{ category, meshes: [{ color, pos, nor }] }], shadow, paving: [{ color, polys }] }. Body sú v S-JTSK v metroch, výšky v Bpv.
+// Vráti { parts: [{ category, meshes: [{ color, pos, nor }] }], shadow, paving: [{ color, polys }],
+// ground: [{ ring, z }] }: kde model nahrádza terén, bez z sa terén dopočíta z okolia. Body sú v S-JTSK v metroch, výšky v Bpv.
 export function readHouse(buffer, { originSJTSK: [ox, oy], rotationDeg, zFloorBpv }) {
   const head = new DataView(buffer);
   if (buffer.byteLength < 28 || head.getUint32(0, true) !== 0x46546c67) throw new Error("house.glb nie je GLB");
@@ -22,7 +23,8 @@ export function readHouse(buffer, { originSJTSK: [ox, oy], rotationDeg, zFloorBp
     meshes: g.meshes[n.mesh].primitives.map((p) => ({ color: g.materials[p.material].pbrMetallicRoughness.baseColorFactor, pos: read(p.attributes.POSITION, true), nor: read(p.attributes.NORMAL, false) })) }));
   const toMap = ([x, y]) => [ox + x * cos - y * sin, oy + x * sin + y * cos];
   const polys = (list) => list.map((poly) => poly.map((ring) => ring.map(toMap)));
-  return { parts, shadow: polys(g.extras.shadow), paving: (g.extras.paving || []).map((p) => ({ color: p.color, polys: polys(p.polys) })) };
+  return { parts, shadow: polys(g.extras.shadow), paving: (g.extras.paving || []).map((p) => ({ color: p.color, polys: polys(p.polys) })),
+    ground: (g.extras.ground || []).map((q) => ({ ring: q.ring.map(toMap), z: q.z === undefined ? null : q.z + zFloorBpv })) };
 }
 
 // Svetlo na rovnej ploche podľa jej smeru: slnko, obloha zhora a teplý odraz od dvora. Svetlá pre stromy sfarbovali múry do zelena.

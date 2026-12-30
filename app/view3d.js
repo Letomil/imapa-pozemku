@@ -86,11 +86,11 @@ function extraTrees(plants, total) {
 
 export function createView3d({ mapView, store, source, terrain, footprint }) {
   const { map } = mapView;
-  const zAt = heightField(terrain);
+  let zAt = heightField(terrain);
   const base = Math.floor(Math.min(...terrain.points.map((p) => p[2]))); // výšky v mape sú od najnižšieho bodu
   const mid = (k) => { const v = terrain.points.map((p) => p[k]); return (Math.min(...v) + Math.max(...v)) / 2; };
   const center = [mid(0), mid(1)], treeLayer = createTreeLayer("trees-3d", center, (x, y) => zAt(x, y) - base);
-  maplibregl.addProtocol("dmr", demProtocol(zAt, base, center));
+  maplibregl.addProtocol("dmr", demProtocol((x, y) => zAt(x, y), base, center));
 
   const houseRings = footprint.features.filter((f) => f.properties.category === "dom").flatMap((f) => f.geometry.coordinates.map((poly) => poly[0]));
   const corners = houseRings.flatMap((ring) => ring.slice(1)); // priemer rohov je stred, podľa ktorého MapLibre teleso osadí
@@ -105,14 +105,18 @@ export function createView3d({ mapView, store, source, terrain, footprint }) {
 
   function loadHouse() {
     const { house: site } = store.garden.site;
-    houseLoad ||= source.loadBinary(site.model).then((buffer) => {
+    return houseLoad ||= source.loadBinary(site.model).then((buffer) => {
       house = readHouse(buffer, site);
       faces = house.parts.flatMap((part) => {
         const feature = part.category !== "dom" && store.garden.features.find((f) => f.type === part.category && !f.voided && !f.validTo);
-        const props = feature ? { kind: "feature", id: feature.id } : { kind: "house" }; // letná kuchyňa má vlastnú kartu ako v 2D
+        // Letná kuchyňa a schody majú vlastnú kartu ako v 2D. Okolie bez záznamu len zakrýva dom za sebou (props null).
+        const props = feature ? { kind: "feature", id: feature.id } : ["dom", "letna_kuchyna"].includes(part.category) ? { kind: "house" } : null;
         return part.meshes.flatMap(({ pos }) => pos.flatMap((_, i) => (i % 3 ? [] : [{ props, points: pos.slice(i, i + 3).map(([x, y, z]) => [x, y, z - base]) }])));
       });
       treeLayer.add(houseMesh(house, center, base));
+      // Hrany záhradky a schodov by riedka mriežka výšok rozmazala do svahu. Prejaví sa pri zapnutí 3D.
+      const patch = (p) => house.ground.find((q) => inside({ x: p[0], y: p[1] }, q.ring.map(([x, y]) => ({ x, y }))));
+      zAt = heightField({ ...terrain, points: terrain.points.map((p) => [p, patch(p)]).filter(([, q]) => !q || q.z !== null).map(([p, q]) => (q ? [p[0], p[1], q.z] : p)) });
       if (on) drawHouse();
     }).catch((e) => {
       console.warn("Model domu", e);
@@ -328,6 +332,8 @@ export function createView3d({ mapView, store, source, terrain, footprint }) {
 
   return {
     get on() { return on; },
+    // Model domu upravuje aj terén, preto naň zapnutie chvíľu počká. Keď mešká, dokreslí sa neskôr.
+    prepare: () => Promise.race([loadHouse(), new Promise((res) => setTimeout(res, 4000))]),
     toggle(want) {
       if (want === on) return;
       if (!want) { disable(); return; }
