@@ -22,4 +22,4 @@ Webová appka (PWA) s mapou záhrady a denníkom ku každej rastline. Kód je na
 - Zmena schémy v `schema/` potrebuje súhlas. Ak nie je spätne kompatibilná, zvýš verziu a pridaj migráciu.
 
 ## Plán
-Kroky a ich stav sú v `~/.claude/velin/plany/imapapozemku.md` (mimo repozitára). Po dokončení alebo zaseknutí kroku tam zmeň značku, poznámku a dátum „Aktualizované“. Kódy krokov sa nemenia.
+Kroky a ich stav sú v `~/.claude/velin/plany/imapapozemku.md` (mimo repozitára). Značku, poznámku a dátum „Aktualizované“ mení len hlavná session po kontrole výsledku. Kódy krokov sa nemenia.
