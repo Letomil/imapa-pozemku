@@ -12,8 +12,10 @@ const TEST_TREES = 100, TEST_MS = 8000;
 // (inak má dom na hranici dlaždíc dve strechy), dom je vo väčších dlaždiciach (HOUSE_ZOOM, presnosť 0,1 m), aby ho
 // ich okraj neodrezal, a výšky celého pozemku sú v jednej dlaždici: 1024 px pri zoome 13 je asi 3 m na bod.
 const DEM_ZOOM = 13, HOUSE_ZOOM = 15, EMPTY = { type: "FeatureCollection", features: [] };
-const LAYERS = ["shadows-3d", "status-3d", "house-3d", "trees-3d"], SOURCES = ["shadows-3d", "house-3d", "dmr"];
+const LAYERS = ["paving-3d", "shadows-3d", "status-3d", "house-3d", "trees-3d"], SOURCES = ["paving-3d", "shadows-3d", "house-3d", "dmr"];
 const FLAT_HOUSE = ["house-fill", "house-line"]; // obrys domu z 2D, v 3D by trčal spod múrov
+// Farebné plochy, ktoré v 3D nahradí dlažba a model. Ostávajú priehľadné, aby sa na ne dalo kliknúť.
+const COVERED = ["spevnena_plocha", "terasa", "letna_kuchyna"];
 const SKY = "#cfe8f7";
 
 // ---------- Terén ----------
@@ -99,7 +101,7 @@ export function createView3d({ mapView, store, source, terrain, footprint }) {
 
   // ---------- Dom ----------
   // faces: rovinné plochy na klikanie, body v S-JTSK a výška od nuly mapy.
-  let house = null, houseLoad = null, faces = [];
+  let house = null, houseLoad = null, faces = [], flatPaint = null;
 
   function loadHouse() {
     const { house: site } = store.garden.site;
@@ -111,12 +113,21 @@ export function createView3d({ mapView, store, source, terrain, footprint }) {
         return part.meshes.flatMap(({ pos }) => pos.flatMap((_, i) => (i % 3 ? [] : [{ props, points: pos.slice(i, i + 3).map(([x, y, z]) => [x, y, z - base]) }])));
       });
       treeLayer.add(houseMesh(house, center, base));
-      if (on) drawShadows();
+      if (on) drawHouse();
     }).catch((e) => {
       console.warn("Model domu", e);
       houseLoad = null; // pri ďalšom zapnutí skúsiť znova
       if (on) drawBox();
     });
+  }
+
+  // Dlažba a tieň domu na teréne, bez zafarbenia plôch z 2D pod nimi.
+  function drawHouse() {
+    if (!house) return;
+    drawShadows();
+    map.getSource("paving-3d").setData({ type: "FeatureCollection", features: house.paving.map((p) => ({ type: "Feature", properties: { color: p.color }, geometry: geomToLngLat({ type: "MultiPolygon", coordinates: p.polys }) })) });
+    flatPaint ||= [["features-fill", "fill-opacity"], ["features-line", "line-opacity"]].map(([id, prop]) => [id, prop, map.getPaintProperty(id, prop)]);
+    for (const [id, prop, value] of flatPaint) map.setPaintProperty(id, prop, ["match", ["get", "type"], id === "features-fill" ? COVERED : ["letna_kuchyna"], 0, value ?? 1]);
   }
 
   function drawBox() {
@@ -265,7 +276,9 @@ export function createView3d({ mapView, store, source, terrain, footprint }) {
     tilted = false;
     on = true;
     map.addSource("dmr", { type: "raster-dem", tiles: ["dmr://{z}/{x}/{y}"], tileSize: 256, maxzoom: DEM_ZOOM, encoding: "terrarium" });
+    map.addSource("paving-3d", { type: "geojson", tolerance: 0, data: EMPTY });
     map.addSource("shadows-3d", { type: "geojson", data: EMPTY });
+    map.addLayer({ id: "paving-3d", type: "fill", source: "paving-3d", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.9, "fill-antialias": false } }, "features-fill");
     map.addLayer({ id: "shadows-3d", type: "fill", source: "shadows-3d", paint: { "fill-color": "#0d1a08", "fill-opacity": 0.3, "fill-antialias": false } }, "crowns-sel");
     // Koruny sú zelené, stav stromu ukazuje krúžok na zemi.
     map.addLayer({ id: "status-3d", type: "line", source: "crowns", paint: { "line-width": ["interpolate", ["linear"], ["zoom"], 17, 1.2, 20, 3.5],
@@ -273,6 +286,7 @@ export function createView3d({ mapView, store, source, terrain, footprint }) {
     map.addLayer(treeLayer.layer, "labels");
     for (const id of FLAT_HOUSE) map.setLayoutProperty(id, "visibility", "none");
     drawTrees();
+    drawHouse();
     loadHouse();
     store.addEventListener("change", drawTrees);
     map._elevationFreeze = false; // ostáva zapnuté po animácii, ktorú prerušilo vypnutie 3D
@@ -304,6 +318,8 @@ export function createView3d({ mapView, store, source, terrain, footprint }) {
     for (const id of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
     for (const id of SOURCES) if (map.getSource(id)) map.removeSource(id);
     for (const id of FLAT_HOUSE) map.setLayoutProperty(id, "visibility", "visible");
+    for (const [id, prop, value] of flatPaint || []) map.setPaintProperty(id, prop, value);
+    flatPaint = null;
     map.dragRotate._mousePitch.disable();
     map.jumpTo({ pitch: 0 });
     map.setMaxPitch(null);

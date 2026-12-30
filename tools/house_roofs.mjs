@@ -1,5 +1,5 @@
 // Model domu so skutočným tvarom striech z laserového skenu: niekoľko rovných plôch namiesto siete bodov.
-// Vstupy: data/house_roofs.json (časti domu, múry a strany, ku ktorým strecha klesá), data/lls_plot_points.json (trieda 6 = budovy),
+// Vstupy: data/house_roofs.json (časti domu, múry, strany, ku ktorým strecha klesá, farby, okná, dvere, dlažba), data/lls_plot_points.json (trieda 6 = budovy),
 //         data/house_step_footprint.geojson (pôdorys zo step_to_gltf.mjs), data/terrain_dmr6.json, data/georef.json, data/site.local.json, ortofoto
 // Výstupy: data/house.glb (3D model pre appku) a data/house_footprint.geojson (pôdorys domu bez dvora, dvor je samostatne)
 // Osi sú miestne osi modelu v metroch: x od ulice dozadu, y k SZ susedovi, výška od podlahy. Použitie: node tools/house_roofs.mjs
@@ -131,6 +131,25 @@ sections.forEach((s, i) => {
 });
 const surface = (x, y) => Math.max(...sections.map((s) => (x >= s.outline[0] && x <= s.outline[2] && y >= s.outline[1] && y <= s.outline[3] ? zRoof(s, x, y) : -Infinity)));
 
+// ---------- Farby z ortofota ----------
+const F = site.fitOrtho, { data: photo, info } = await sharp(new URL("../data/raw/ortofoto_dom_5cm.jpg", import.meta.url).pathname.replace(/^\/(\w:)/, "$1")).raw().toBuffer({ resolveWithObject: true });
+function photoColor(s) {
+  const rgb = [[], [], []];
+  for (const f of s.faces.filter((q) => s.colorFrom.includes(q.plane.side))) {
+    const [x0, y0, x1, y1] = s.outline;
+    for (let x = x0 + 0.8; x < x1 - 0.8; x += 0.1) for (let y = y0 + 0.8; y < y1 - 0.8; y += 0.1) {
+      if (!f.parts.some((p) => insideRing([x, y], p[0].slice(0, -1)))) continue;
+      const [mx, my] = toMap([x, y]), px = Math.floor((mx - F.x0) * F.pxPerM), py = Math.floor((F.y1 - my) * F.pxPerM);
+      if (px >= 0 && py >= 0 && px < info.width && py < info.height) rgb.forEach((l, k) => l.push(photo[(py * info.width + px) * info.channels + k]));
+    }
+  }
+  return `#${rgb.map((l) => quantile(l, 0.5).toString(16).padStart(2, "0")).join("")}`;
+}
+const linear = (hex) => [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return +(v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).toFixed(4); });
+const darker = (hex, k) => `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("")}`;
+
+for (const s of sections) s.hex = s.color || photoColor(s);
+
 // ---------- Trojuholníky ----------
 // Rozdelí mnohouholník (bez dier) na trojuholníky odrezávaním uší.
 function triangulate(ring) {
@@ -149,50 +168,98 @@ function triangulate(ring) {
 }
 const quad = (a, b, c, d) => [[a, b, c], [a, c, d]];
 
-for (const s of sections) {
-  const roof = (s.roof = []), under = (s.under = []), walls = (s.wallTris = []), [x0, y0, x1, y1] = s.outline;
-  for (const { plane, parts } of s.faces) for (const part of parts) {
-    if (part.length > 1) throw new Error(`Diera v streche (${s.name}) nie je podporovaná`);
-    const up = ([x, y], dz = 0) => [x, y, zPlane(plane, x, y) + dz], ring = area(part[0].slice(0, -1)) > 0 ? part[0] : [...part[0]].reverse();
-    for (const t of triangulate(ring)) { roof.push(t.map((p) => up(p))); under.push([...t].reverse().map((p) => up(p, -THICK))); }
-    for (let i = 0; i + 1 < ring.length; i++) { // čelo strechy na jej vonkajšom okraji
-      const a = ring[i], b = ring[i + 1], on = (k, v) => Math.abs(a[k] - v) < 0.002 && Math.abs(b[k] - v) < 0.002;
-      if (on(0, x0) || on(0, x1) || on(1, y0) || on(1, y1)) under.push(...quad(up(a, -THICK), up(b, -THICK), up(b), up(a)));
-    }
-  }
-  // Múry: od zeme po spodok strechy, na štíte zalomené podľa hrebeňa.
-  const base = box(s.walls), low = Math.min(...base.map((p) => groundAt(...p))) - DIG;
-  base.forEach((a, i) => {
-    const b = base[(i + 1) % 4], at = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], cuts = [0, 1];
-    s.planes.forEach((p, k) => s.planes.slice(k + 1).forEach((q) => { const d = minus(p, q), u = d.a * a[0] + d.b * a[1] + d.c, v = d.a * b[0] + d.b * b[1] + d.c; if (u * v < 0) cuts.push(u / (u - v)); }));
-    cuts.sort((p, q) => p - q);
-    for (let k = 0; k + 1 < cuts.length; k++) {
-      const p = at(cuts[k]), q = at(cuts[k + 1]);
-      if (cuts[k + 1] - cuts[k] > 1e-4) walls.push(...quad([...p, low], [...q, low], [...q, zRoof(s, ...q) - THICK / 2], [...p, zRoof(s, ...p) - THICK / 2]));
-    }
-  });
-  if (s.chimneyBox) {
-    const [cx0, cx1, cy0, cy1, top] = s.chimneyBox, r = box([cx0, cy0, cx1, cy1]), foot = Math.min(...r.map((p) => zRoof(s, ...p))) - 0.2;
-    s.chimneyTris = [...quad(...r.map((p) => [...p, top])), ...r.flatMap((p, i) => { const q = r[(i + 1) % 4]; return quad([...p, foot], [...q, foot], [...q, top], [...p, top]); })];
+// Farebné plochy časti domu: farba → trojuholníky.
+const paint = (s, hex, tris) => s.paint.set(hex, [...(s.paint.get(hex) || []), ...tris]);
+const styleOf = (s) => ({ ...cfg.style, ...s.style });
+
+// Múr po obdĺžnikoch: vynechá otvory, pod sokelTop použije farbu sokla. u ide po dĺžke múru, at(u, z, hĺbka) vráti bod.
+function wallGrid(s, at, len, low, top, openings, st) {
+  const us = [0, len, ...openings.flatMap((o) => [o.u0, o.u1])], zs = [low, top, ...openings.flatMap((o) => [o.z0, o.z1])];
+  if (st.plinthTop > low && st.plinthTop < top) zs.push(st.plinthTop);
+  const uniq = (l) => [...new Set(l)].sort((a, b) => a - b), U = uniq(us), Z = uniq(zs);
+  for (let i = 0; i + 1 < U.length; i++) for (let k = 0; k + 1 < Z.length; k++) {
+    const u = (U[i] + U[i + 1]) / 2, z = (Z[k] + Z[k + 1]) / 2;
+    if (openings.some((o) => u > o.u0 && u < o.u1 && z > o.z0 && z < o.z1)) continue;
+    paint(s, z < st.plinthTop ? st.plinth : st.wall, quad(at(U[i], Z[k]), at(U[i + 1], Z[k]), at(U[i + 1], Z[k + 1]), at(U[i], Z[k + 1])));
   }
 }
 
-// ---------- Farby z ortofota ----------
-const F = site.fitOrtho, { data: photo, info } = await sharp(new URL("../data/raw/ortofoto_dom_5cm.jpg", import.meta.url).pathname.replace(/^\/(\w:)/, "$1")).raw().toBuffer({ resolveWithObject: true });
-function photoColor(s) {
-  const rgb = [[], [], []];
-  for (const f of s.faces.filter((q) => s.colorFrom.includes(q.plane.side))) {
-    const [x0, y0, x1, y1] = s.outline;
-    for (let x = x0 + 0.8; x < x1 - 0.8; x += 0.1) for (let y = y0 + 0.8; y < y1 - 0.8; y += 0.1) {
-      if (!f.parts.some((p) => insideRing([x, y], p[0].slice(0, -1)))) continue;
-      const [mx, my] = toMap([x, y]), px = Math.floor((mx - F.x0) * F.pxPerM), py = Math.floor((F.y1 - my) * F.pxPerM);
-      if (px >= 0 && py >= 0 && px < info.width && py < info.height) rgb.forEach((l, k) => l.push(photo[(py * info.width + px) * info.channels + k]));
+// Otvor: ostenie, parapet a vo výklenku výplň z plôch vedľa seba (rám, sklo, krídlo dverí), aby sa nič neprekrývalo.
+function opening(s, at, o, st) {
+  const kind = cfg.openingKinds[o.kind], d = kind.depth ?? 0.14, { u0, u1, z0, z1 } = o;
+  const flat = (a, b, c, e, hex) => { if (b - a > 1e-4 && e - c > 1e-4) paint(s, hex, quad(at(a, c, d), at(b, c, d), at(b, e, d), at(a, e, d))); };
+  paint(s, st.wall, [...quad(at(u0, z0), at(u0, z0, d), at(u0, z1, d), at(u0, z1)), ...quad(at(u1, z0, d), at(u1, z0), at(u1, z1), at(u1, z1, d)), ...quad(at(u0, z1, d), at(u1, z1, d), at(u1, z1), at(u0, z1))]);
+  paint(s, kind.sill || st.wall, quad(at(u0, z0), at(u1, z0), at(u1, z0, d), at(u0, z0, d)));
+  const f = kind.frameWidth ?? 0.09, a = u0 + f, b = u1 - f, c = kind.leaf ? z0 : z0 + f, e = z1 - f;
+  flat(u0, a, z0, z1, kind.frame); flat(b, u1, z0, z1, kind.frame); flat(a, b, z0, c, kind.frame); flat(a, b, e, z1, kind.frame);
+  if (kind.leaf) { // dvere: krídlo so zvislým sklom alebo s nadsvetlíkom
+    const m = (a + b) / 2, w = kind.strip || 0, h = e - (kind.transom || 0);
+    flat(a, m - w / 2, c, h, kind.leaf); flat(m - w / 2, m + w / 2, c, h, kind.glass); flat(m + w / 2, b, c, h, kind.leaf); flat(a, b, h, e, kind.glass);
+    return;
+  }
+  const n = o.panes || 1, w = (b - a - (n - 1) * f) / n;
+  for (let i = 0; i < n; i++) {
+    const p = a + i * (w + f);
+    flat(p, p + w, c, e, kind.glass);
+    if (i) flat(p - f, p, c, e, kind.frame);
+  }
+}
+
+for (const s of sections) {
+  s.paint = new Map();
+  const roof = (s.roof = []), [x0, y0, x1, y1] = s.outline, st = styleOf(s);
+  for (const { plane, parts } of s.faces) for (const part of parts) {
+    if (part.length > 1) throw new Error(`Diera v streche (${s.name}) nie je podporovaná`);
+    const up = ([x, y], dz = 0) => [x, y, zPlane(plane, x, y) + dz], ring = area(part[0].slice(0, -1)) > 0 ? part[0] : [...part[0]].reverse();
+    for (const t of triangulate(ring)) { roof.push(t.map((p) => up(p))); paint(s, st.soffit, [[...t].reverse().map((p) => up(p, -THICK))]); }
+    for (let i = 0; i + 1 < ring.length; i++) { // čelo strechy na jej vonkajšom okraji, po odkvape žľab
+      const a = ring[i], b = ring[i + 1], on = (k, v) => Math.abs(a[k] - v) < 0.002 && Math.abs(b[k] - v) < 0.002;
+      const side = on(0, x0) ? "-x" : on(0, x1) ? "+x" : on(1, y0) ? "-y" : on(1, y1) ? "+y" : null;
+      if (side) paint(s, st.gutter && (s.gutters || s.slopes).includes(side) ? st.gutter : darker(s.hex, 0.72), quad(up(a, -THICK), up(b, -THICK), up(b), up(a)));
     }
   }
-  return `#${rgb.map((l) => quantile(l, 0.5).toString(16).padStart(2, "0")).join("")}`;
+  // Múry: od zeme po spodok strechy, na štíte zalomené podľa hrebeňa. Súradnice otvorov sú po osi múru.
+  const base = box(s.walls), low = Math.min(...base.map((p) => groundAt(...p))) - DIG, WALLS = ["-y", "+x", "+y", "-x"];
+  base.forEach((a, i) => {
+    const b = base[(i + 1) % 4], len = Math.hypot(b[0] - a[0], b[1] - a[1]), dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], axis = i % 2, sign = dir[axis];
+    const xy = (u) => [a[0] + dir[0] * u, a[1] + dir[1] * u], at = (u, z, d = 0) => { const p = xy(u); return [p[0] - dir[1] * d, p[1] + dir[0] * d, z]; };
+    const topAt = (u) => zRoof(s, ...xy(u)) - THICK / 2, cuts = [0, len];
+    s.planes.forEach((p, k) => s.planes.slice(k + 1).forEach((q) => { const d = minus(p, q), u = d.a * a[0] + d.b * a[1] + d.c, v = d.a * b[0] + d.b * b[1] + d.c; if (u * v < 0) cuts.push((len * u) / (u - v)); }));
+    cuts.sort((p, q) => p - q);
+    const flat = Math.min(...cuts.map(topAt)), openings = (s.openings || []).filter((o) => o.wall === WALLS[i]).map((o) => {
+      const u = [o.from, o.to].map((v) => (v - a[axis]) * sign).sort((p, q) => p - q), r = { ...o, u0: u[0], u1: u[1], z0: o.z[0], z1: o.z[1] };
+      if (r.u0 < 0 || r.u1 > len || r.z1 > flat) throw new Error(`Otvor mimo múru: ${s.name} ${JSON.stringify(o)} (najvyššie ${flat.toFixed(2)})`);
+      return r;
+    });
+    const wallStyle = { ...st, ...(s.plinthTopAt?.[WALLS[i]] !== undefined && { plinthTop: s.plinthTopAt[WALLS[i]] }) };
+    wallGrid(s, at, len, low, flat, openings, wallStyle);
+    for (const o of openings) opening(s, at, o, wallStyle);
+    for (let k = 0; k + 1 < cuts.length; k++) { // štít nad vodorovnou časťou
+      const p = cuts[k], q = cuts[k + 1];
+      if (q - p > 1e-4) paint(s, st.wall, quad(at(p, flat), at(q, flat), at(q, topAt(q)), at(p, topAt(p))));
+    }
+    for (const o of (s.pipes || []).filter((o) => o.wall === WALLS[i])) { // zvod: hranol pred múrom
+      const u = (o.at - a[axis]) * sign, p = u - 0.05, q = u + 0.05, d = -0.1, z = topAt(u);
+      paint(s, st.gutter, [...quad(at(p, low, d), at(q, low, d), at(q, z, d), at(p, z, d)), ...quad(at(p, low), at(p, low, d), at(p, z, d), at(p, z)), ...quad(at(q, low, d), at(q, low), at(q, z), at(q, z, d))]);
+    }
+  });
+  if (s.chimneyBox) {
+    const [cx0, cx1, cy0, cy1, top] = s.chimneyBox, r = box([cx0, cy0, cx1, cy1]), foot = Math.min(...r.map((p) => zRoof(s, ...p))) - 0.2, mid = foot + (top - foot) * 0.6;
+    const sides = (z0, z1) => r.flatMap((p, i) => { const q = r[(i + 1) % 4]; return quad([...p, z0], [...q, z0], [...q, z1], [...p, z1]); });
+    paint(s, st.chimneyBrick, sides(foot, mid));
+    paint(s, st.chimney, [...sides(mid, top), ...quad(...r.map((p) => [...p, top]))]);
+  }
+  paint(s, s.hex, roof);
 }
-const linear = (hex) => [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return +(v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).toFixed(4); });
-const darker = (hex, k) => `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("")}`;
+
+// ---------- Dlažba ----------
+// Dlaždice vo vnútri obrysu, zoskupené podľa farby. Kreslí sa len v 3D pohľade ako plocha na teréne.
+const paving = (cfg.paving || []).flatMap((p) => {
+  const tones = new Map(), area2 = [box(p.area)], [w, h] = p.tile, put = (hex, r) => tones.set(hex, [...(tones.get(hex) || []), ...pc.intersection([mm(r)], area2)]);
+  const holes = sections.map((s) => [box(s.walls)]);
+  for (let i = 0, x = p.area[0]; x < p.area[2]; i++, x += w) for (let j = 0, y = p.area[1]; y < p.area[3]; j++, y += h) put(p.colors[p.mix ? (i * 7 + j * 5 + ((i * j) % 3)) % p.colors.length : (i + j) % p.colors.length], box([x, y, x + w, y + h]));
+  return [...tones].map(([color, polys]) => ({ name: p.name, color, polys: pc.difference(polys, ...holes) }));
+});
 
 // ---------- Tieň na zemi ----------
 // Každá strešná plocha aj s priestorom pod ňou vrhá tieň: obal jej rohov na zemi a ich priemetov.
@@ -213,7 +280,7 @@ const shadow = pc.union(...sections.flatMap((s) => s.faces.map((f) => [mm(hull([
 
 // ---------- GLB ----------
 const bin = [], gltf = { asset: { version: "2.0", generator: "iMapa pozemku house_roofs.mjs" }, scene: 0, scenes: [{ name: "dom", nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [],
-  extras: { kind: "imapa-roofs", version: 1, units: "m", up: "Y", modelAxes: "glTF X = model X (od ulice dozadu), glTF -Z = model Y (k SZ susedovi)", zFloorBpv: site.zFloorBpv, sun: SUN, shadow } };
+  extras: { kind: "imapa-roofs", version: 1, units: "m", up: "Y", modelAxes: "glTF X = model X (od ulice dozadu), glTF -Z = model Y (k SZ susedovi)", zFloorBpv: site.zFloorBpv, sun: SUN, shadow, paving } };
 let bytes = 0;
 function material(hex) {
   let i = gltf.materials.findIndex((m) => m.name === hex);
@@ -238,9 +305,7 @@ function primitive(tris, hex) {
   return { attributes: { POSITION: add(pos, { min: range(Math.min), max: range(Math.max) }), NORMAL: add(nor) }, material: material(hex) };
 }
 for (const s of sections) {
-  s.hex = s.color || photoColor(s);
-  const primitives = [primitive(s.roof, s.hex), primitive(s.under, darker(s.hex, 0.72)), primitive(s.wallTris, s.wallColor || cfg.wallColor)];
-  if (s.chimneyTris) primitives.push(primitive(s.chimneyTris, "#8c5a48"));
+  const primitives = [...s.paint].map(([hex, tris]) => primitive(tris, hex));
   gltf.meshes.push({ name: s.name, primitives });
   gltf.scenes[0].nodes.push(gltf.nodes.push({ name: s.name, mesh: gltf.meshes.length - 1, extras: { category: s.category } }) - 1);
 }
