@@ -15,7 +15,7 @@ const TEST_TREES = 100, TEST_MS = 8000;
 // Náhradný hranol domu: MapLibre osadí teleso podľa výšky v jeho strede, zvlášť v každej dlaždici, kam zasahuje. Aby to vyšlo rovnako
 // (inak má dom na hranici dlaždíc dve strechy), dom je vo väčších dlaždiciach (HOUSE_ZOOM, presnosť 0,1 m), aby ho
 // ich okraj neodrezal, a výšky celého pozemku sú v jednej dlaždici: 1024 px pri zoome 13 je asi 3 m na bod.
-const DEM_ZOOM = 13, HOUSE_ZOOM = 15, EMPTY = { type: "FeatureCollection", features: [] };
+const DEM_ZOOM = 13, DEM_SIZE = 1024, HOUSE_ZOOM = 15, EMPTY = { type: "FeatureCollection", features: [] };
 const LAYERS = ["beds-3d", "paving-3d", "shadows-3d", "status-3d", "house-3d", "trees-3d"], SOURCES = ["beds-3d", "paving-3d", "shadows-3d", "house-3d", "dmr"];
 const FLAT_HOUSE = ["house-fill", "house-line"]; // obrys domu z 2D, v 3D by trčal spod múrov
 // Farebné plochy, ktoré v 3D nahradí dlažba a model. Ostávajú priehľadné, aby sa na ne dalo kliknúť.
@@ -51,6 +51,25 @@ export function heightField({ points, step_m: step }, margin = 100) {
   };
 }
 
+// Výšky v mape majú bod len každé asi 3 m, preto by sa svah za múrikom záhradky rozlial cez jej roh dovnútra.
+// Body, ktoré na záhradku ešte dosiahnu, preto nesmú byť vyššie než tesne pod hlinou. Terén sa tým nikde nezvýši.
+function belowSoil(zAt, parts, lat) {
+  const reach = (40075016.686 * Math.cos((lat * Math.PI) / 180) * Math.SQRT2) / (2 ** DEM_ZOOM * DEM_SIZE), UNDER = 0.06;
+  const beds = parts.filter((p) => p.soil !== null).map((part) => {
+    const tris = part.meshes.flatMap(({ pos }) => pos.flatMap((_, i) => (i % 3 ? [] : [pos.slice(i, i + 3)]))), all = tris.flat();
+    const [x, y] = [0, 1].map((k) => (Math.min(...all.map((p) => p[k])) + Math.max(...all.map((p) => p[k]))) / 2);
+    return { tris, x, y, r: Math.max(...all.map((p) => Math.hypot(p[0] - x, p[1] - y))) + reach, top: part.soil - UNDER };
+  });
+  const near = (x, y, tri) => insideRing([x, y], tri) || tri.some((a, i) => {
+    const b = tri[(i + 1) % 3], dx = b[0] - a[0], dy = b[1] - a[1], k = Math.min(Math.max(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1), 0), 1);
+    return Math.hypot(x - a[0] - k * dx, y - a[1] - k * dy) < reach;
+  });
+  return (x, y) => {
+    const z = zAt(x, y), bed = beds.find((b) => z > b.top && Math.hypot(x - b.x, y - b.y) < b.r && b.tris.some((t) => near(x, y, t)));
+    return bed ? bed.top : z;
+  };
+}
+
 // Dlaždice výšok (kódovanie terrarium) pre raster-dem. Na malom území stačí lineárny prevod Mercator → S-JTSK.
 function demProtocol(zAt, base, center) {
   const merc = (ll) => maplibregl.MercatorCoordinate.fromLngLat(ll);
@@ -59,7 +78,7 @@ function demProtocol(zAt, base, center) {
   const o = at(c.x, c.y), px = at(c.x + d, c.y), py = at(c.x, c.y + d);
   const A = [(px[0] - o[0]) / d, (py[0] - o[0]) / d, (px[1] - o[1]) / d, (py[1] - o[1]) / d];
   return async ({ url }) => {
-    const [z, tx, ty] = url.split("://")[1].split("/").map(Number), size = 2 ** z, N = z === DEM_ZOOM ? 1024 : 256;
+    const [z, tx, ty] = url.split("://")[1].split("/").map(Number), size = 2 ** z, N = z === DEM_ZOOM ? DEM_SIZE : 256;
     const img = new ImageData(N, N);
     for (let r = 0, k = 0; r < N; r++) for (let s = 0; s < N; s++, k += 4) {
       const dx = (tx + (s + 0.5) / N) / size - c.x, dy = (ty + (r + 0.5) / N) / size - c.y;
@@ -124,7 +143,7 @@ export function createView3d({ mapView, store, source, terrain, footprint, bedSt
       if (house.parts.some((p) => p.decor)) treeLayer.add(decor = houseMesh({ parts: house.parts.filter((p) => p.decor) }, center, base));
       // Hrany záhradky a schodov by riedka mriežka výšok rozmazala do svahu. Prejaví sa pri zapnutí 3D.
       const patch = (p) => house.ground.find((q) => inside({ x: p[0], y: p[1] }, q.ring.map(([x, y]) => ({ x, y }))));
-      zAt = heightField({ ...terrain, points: terrain.points.map((p) => [p, patch(p)]).filter(([, q]) => !q || q.z !== null).map(([p, q]) => (q ? [p[0], p[1], q.z] : p)) });
+      zAt = belowSoil(heightField({ ...terrain, points: terrain.points.map((p) => [p, patch(p)]).filter(([, q]) => !q || q.z !== null).map(([p, q]) => (q ? [p[0], p[1], q.z] : p)) }), house.parts, toLngLat(center)[1]);
       if (on) { drawHouse(); drawBeds(); }
     }).catch((e) => {
       console.warn("Model domu", e);
