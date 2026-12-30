@@ -261,9 +261,11 @@ const BUILD = {
     for (const r of [[x0, y0, x0 + t, y1], [x1 - t, y0, x1, y1], [x0 + t, y0, x1 - t, y0 + t], [x0 + t, y1 - t, x1 - t, y1]]) paint(s, c.wall, prism(r, low, top));
     paint(s, c.soil, quad(...box([x0 + t, y0 + t, x1 - t, y1 - t]).map((p) => [...p, soil])));
     const n = s.rows.count, step = (y1 - y0 - 2 * t) / n, w = s.rows.width / 2, a = x0 + t + 0.3, b = x1 - t - 0.3, h = soil + s.rows.height;
+    s.soilTop = soil;
+    s.decor = { name: `${s.name} riadky`, category: s.category, isDecor: true, paint: new Map() }; // ozdoba, ktorú appka skryje, keď má záhradka záznam
     for (let i = 0; i < n; i++) { // riadok: nízky hrebeň so skosenými koncami
       const y = y0 + t + step * (i + 0.5), [A, B, C, D] = [[a, y - w, soil], [b, y - w, soil], [b, y + w, soil], [a, y + w, soil]], [E, F, G, H] = [[a + w, y - w / 2, h], [b - w, y - w / 2, h], [b - w, y + w / 2, h], [a + w, y + w / 2, h]];
-      paint(s, c.rows[i % c.rows.length], [...quad(E, F, G, H), ...quad(A, B, F, E), ...quad(B, C, G, F), ...quad(C, D, H, G), ...quad(D, A, E, H)]);
+      paint(s.decor, c.rows[i % c.rows.length], [...quad(E, F, G, H), ...quad(A, B, F, E), ...quad(B, C, G, F), ...quad(C, D, H, G), ...quad(D, A, E, H)]);
     }
   },
   stairs(s) { // stúpajú v smere +x
@@ -275,7 +277,7 @@ const BUILD = {
     }
   },
 };
-const around = (cfg.around || []).map((c) => { const s = { ...c, paint: new Map() }; BUILD[c.type](s); return s; });
+const around = (cfg.around || []).map((c) => { const s = { ...c, paint: new Map() }; BUILD[c.type](s); return s; }).flatMap((s) => (s.decor ? [s, s.decor] : [s]));
 
 // ---------- Dlažba ----------
 // Dlaždice vo vnútri obrysu, zoskupené podľa farby. Kreslí sa len v 3D pohľade ako plocha na teréne.
@@ -332,7 +334,7 @@ function primitive(tris, hex) {
 for (const s of [...sections, ...around]) {
   const primitives = [...s.paint].map(([hex, tris]) => primitive(tris, hex));
   gltf.meshes.push({ name: s.name, primitives });
-  gltf.scenes[0].nodes.push(gltf.nodes.push({ name: s.name, mesh: gltf.meshes.length - 1, extras: { category: s.category } }) - 1);
+  gltf.scenes[0].nodes.push(gltf.nodes.push({ name: s.name, mesh: gltf.meshes.length - 1, extras: { category: s.category, ...(s.isDecor && { decor: true }), ...(s.soilTop !== undefined && { soil: s.soilTop }) } }) - 1);
 }
 gltf.buffers.push({ byteLength: bytes });
 const text = Buffer.from(JSON.stringify(gltf)), json = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);

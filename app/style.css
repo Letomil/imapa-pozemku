@@ -115,3 +115,108 @@ body:has(#home:not([hidden])) #home-open { visibility: hidden; }
 #fps button { padding: 6px 10px; }
 #fps output { flex-basis: 100%; white-space: pre-line; }
 #fps output:empty { display: none; }
+
+/* Záhradka: plán vyplní, čo ostane medzi dátumom a akciami, stránka sa neposúva */
+#beds-open { background: rgba(255,255,255,.2); color: #fff; padding: 5px 10px; font-size: 14px; white-space: nowrap; }
+#home-open { white-space: nowrap; }
+body:has(#beds:not([hidden])) :is(#beds-open, #home-open), body:has(#home:not([hidden])) #beds-open { visibility: hidden; }
+#beds { position: absolute; inset: 0; z-index: 7; display: flex; flex-direction: column; background: #f4f6f1; overflow: hidden; overscroll-behavior: none;
+  padding: 0 max(8px, calc(50vw - 320px)) max(6px, env(safe-area-inset-bottom)); }
+#beds button { min-height: 40px; }
+#beds header { display: flex; align-items: center; gap: 4px; }
+/* Hlavička záhradky je v hornej lište appky, z nej ostáva viditeľný len stav uloženia. */
+#beds > header { margin: 0 calc(-1 * max(8px, calc(50vw - 320px))) 5px; padding: max(1px, env(safe-area-inset-top)) 118px 1px 0; background: #2e7d32; color: #fff; }
+body:has(#beds:not([hidden])) #bar { z-index: 8; background: none; pointer-events: none; }
+body:has(#beds:not([hidden])) #bar > :not(#status) { visibility: hidden; }
+#bar #status { pointer-events: auto; }
+#beds h1 { font-size: 19px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#beds .back, #beds .gear { background: none; font-size: 22px; padding: 2px 10px; min-width: 44px; }
+#beds .hint { font-size: 14px; color: #555; margin: 4px 0; }
+#beds .list { display: flex; flex-direction: column; gap: 10px; }
+#beds .list button { background: #fff; text-align: left; font-size: 17px; padding: 14px; }
+#beds .plan { flex: 1; min-height: 120px; position: relative; }
+#beds canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#beds .zoom { position: absolute; right: 0; bottom: 6px; display: flex; flex-direction: column; gap: 6px; }
+#beds .zoom button { width: 40px; padding: 0; background: rgba(255,255,255,.92); box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+#beds .dock { height: 144px; display: flex; flex-direction: column; justify-content: space-between; padding-top: 4px; }
+#beds .info { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 38px; font-size: 14px; line-height: 1.2; }
+#beds .info span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+#beds .info button { flex: none; font-size: 14px; padding: 6px 10px; }
+#beds .undo { background: #fff3e0; color: #bf360c; font-weight: 600; }
+#beds .chips { display: flex; gap: 6px; overflow-x: auto; min-height: 40px; scrollbar-width: none; }
+#beds .chips button { flex: none; background: #fff; border: 1px solid #a5c39a; border-radius: 20px; padding: 4px 13px; font-size: 15px; }
+#beds .chips button.on { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+#beds .actions { display: flex; gap: 6px; }
+#beds .actions button { flex: 1 1 0; min-width: 0; height: 54px; padding: 4px 2px; font-size: 21px; line-height: 1.15; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+#beds .actions button.primary { background: #2e7d32; }
+#beds .actions small { display: block; font-size: 12.5px; }
+
+.daybar { background: #fff; border-radius: 10px; padding: 4px 8px 2px; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+.daybar.other { background: #ffe0a3; }
+.dayrow { display: flex; align-items: center; gap: 6px; }
+.dayrow button { min-width: 42px; min-height: 40px; padding: 4px 8px; font-size: 19px; background: rgba(0,0,0,.07); }
+.dayrow .now, .dayrow .play { font-size: 14px; }
+.dayrow input { flex: 1; min-width: 0; font: 600 17px system-ui; text-align: center; padding: 6px 2px; border: 0; background: none; color: inherit; }
+.daynote { margin: 0; font-size: 12.5px; line-height: 1.1; text-align: center; color: #555; }
+.daybar.other .daynote { color: #7a3e00; font-weight: 600; }
+.slide { position: relative; padding: 0 2px 13px; }
+.slide input { display: block; width: 100%; margin: 0; height: 26px; accent-color: #2e7d32; touch-action: none; }
+.daybar.other .slide input { accent-color: #e65100; }
+.months { position: absolute; left: 10px; right: 10px; bottom: 0; height: 14px; font-size: 10px; color: #666; pointer-events: none; }
+.months i { position: absolute; transform: translateX(-50%); font-style: normal; }
+.months i.year { font-weight: 700; color: #222; }
+.months b { position: absolute; bottom: 14px; width: 2px; height: 7px; background: #2e7d32; transform: translateX(-50%); }
+
+#beds .back-drop { position: absolute; inset: 0; background: rgba(0,0,0,.35); z-index: 1; }
+#beds .panel { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; max-height: 92%; overflow: auto; overscroll-behavior: contain; background: #fff; border-radius: 16px 16px 0 0;
+  padding: 4px max(14px, calc(50vw - 320px)) max(14px, env(safe-area-inset-bottom)); box-shadow: 0 -2px 14px rgba(0,0,0,.35); }
+#beds h2 { flex: 1; font-size: 19px; margin: 8px 0; }
+#beds h3 { font-size: 15px; margin: 16px 0 6px; }
+#beds .x, #beds .pback { background: none; font-size: 26px; min-width: 44px; padding: 0; }
+#beds .what { margin: 0 0 8px; color: #444; }
+#beds form { display: flex; flex-direction: column; gap: 11px; }
+#beds label, #beds .field { display: flex; flex-direction: column; gap: 3px; font-size: 14px; color: #555; flex: 1; min-width: 0; }
+#beds .panel :is(input, select, textarea) { font: inherit; font-size: 17px; padding: 9px; border: 1px solid #bbb; border-radius: 8px; width: 100%; background: #fff; color: #212121; }
+#beds .panel :is([type=checkbox], [type=radio]) { width: 22px; height: 22px; flex: none; }
+#beds label.check { flex-direction: row; align-items: center; gap: 10px; font-size: 16px; min-height: 40px; }
+#beds .date span, #beds .inline { display: flex; align-items: center; gap: 10px; }
+#beds .date input { flex: 1; }
+#beds .date em { font-style: normal; white-space: nowrap; }
+#beds .date.other input { border: 2px solid #e65100; background: #ffe0a3; }
+#beds .date.other em { color: #bf360c; font-weight: 600; }
+#beds .row, #beds .picks { display: flex; gap: 10px; }
+#beds .row .wide { flex: 2.4; }
+#beds .pick { flex-direction: row; align-items: center; gap: 8px; font-size: 16px; color: #212121; border: 1px solid #bbb; border-radius: 10px; padding: 8px; }
+#beds .pick:has(:checked) { border: 2px solid #2e7d32; background: #edf6ea; }
+#beds .pick small { display: block; font-size: 12.5px; color: #555; }
+#beds .crops { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+#beds .crops button, #beds .sizes button { background: #f1f4ee; border: 2px solid transparent; padding: 5px 2px; font-size: 22px; line-height: 1.15; min-height: 58px; }
+#beds .crops small, #beds .sizes small { display: block; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
+#beds .crops b { font-size: 15px; }
+#beds :is(.crops, .sizes, .colors) button.on { border-color: #2e7d32; background: #d9eed3; }
+#beds .sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+#beds .sizes button { font-size: 17px; }
+#beds .used:empty { display: none; }
+#beds .colors { display: flex; gap: 7px; flex-wrap: wrap; }
+#beds .colors button { min-width: 42px; border: 2px solid #ccc; padding: 2px 6px; }
+#beds .colors button.on { background: inherit; outline: 3px solid #2e7d32; }
+#beds details { display: flex; flex-direction: column; }
+#beds details[open] > * { margin-bottom: 10px; }
+#beds summary { font-size: 15px; padding: 8px 0; color: #2e7d32; }
+#beds .error { color: #c62828; margin: 0; }
+#beds .error:empty { display: none; }
+#beds .buttons { display: flex; gap: 10px; }
+#beds .buttons .primary { flex: 1; min-height: 50px; font-size: 17px; }
+#beds .menu { display: flex; flex-direction: column; gap: 6px; }
+#beds .menu button { text-align: left; font-size: 16px; min-height: 48px; background: #f1f4ee; }
+#beds .crop-list { display: grid; grid-template-columns: 1fr 1fr; }
+#beds .rows button { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; width: 100%; text-align: left; background: none; border-radius: 0; border-bottom: 1px solid #e4e4e4; padding: 9px 2px; }
+#beds .rows span { color: #555; grid-column: 2; grid-row: 1; }
+#beds .rows strong { grid-column: 1; grid-row: 1; }
+#beds .rows small { grid-column: 1 / -1; color: #555; font-size: 14px; }
+
+/* Zvolený deň v 3D pohľade */
+#day3d { position: absolute; left: 8px; right: 8px; bottom: 34px; z-index: 3; max-width: 520px; background: rgba(255,255,255,.93); }
+#day3d.other { background: rgba(255,224,163,.95); }
+body:has(#day3d) #legend { display: none; }
+body:has(:is(.editbar, #sheet:not([hidden]))) #day3d { display: none; }

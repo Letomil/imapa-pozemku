@@ -36,12 +36,15 @@ export class LocalSource {
   }
 }
 
-// Ďalší súbor v ukážke (napr. dom.json), len v prehliadači.
+// Ďalší súbor v ukážke (napr. dom.json), ukladá sa len do prehliadača. seed: na začiatku skúsi načítať data/<name>.
 export class LocalFile {
   user = "Demo";
-  constructor(name, empty) { this.key = `demo-${name.replace(/\.json$/, "")}`; this.empty = empty; }
+  constructor(name, empty, seed = false) { this.key = `demo-${name.replace(/\.json$/, "")}`; Object.assign(this, { name, empty, seed }); }
   read() { return JSON.parse(localStorage.getItem(this.key) || "null"); }
-  async loadGarden() { return this.read() || { data: this.empty(), version: 0 }; }
+  async loadGarden() {
+    const saved = this.read(), r = !saved && this.seed && await fetch(`data/${this.name}`);
+    return saved || { data: r?.ok ? await r.json() : this.empty(), version: 0 };
+  }
   async remoteVersion() { return this.read()?.version || 0; }
   async saveGarden(data) {
     await new Promise((r) => setTimeout(r, 300));

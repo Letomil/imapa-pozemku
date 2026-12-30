@@ -3,8 +3,8 @@
 import { SUN } from "./config.js";
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js";
 
-// Vráti { parts: [{ category, meshes: [{ color, pos, nor }] }], shadow, paving: [{ color, polys }],
-// ground: [{ ring, z }] }: kde model nahrádza terén, bez z sa terén dopočíta z okolia. Body sú v S-JTSK v metroch, výšky v Bpv.
+// Vráti { parts: [{ category, decor, soil, meshes: [{ color, pos, nor }] }], shadow, paving: [{ color, polys }],
+// ground: [{ ring, z }] }. decor: ozdobné riadky záhradky, soil: výška hliny v nej. ground: kde model nahrádza terén, bez z sa terén dopočíta z okolia. Body sú v S-JTSK v metroch, výšky v Bpv.
 export function readHouse(buffer, { originSJTSK: [ox, oy], rotationDeg, zFloorBpv }) {
   const head = new DataView(buffer);
   if (buffer.byteLength < 28 || head.getUint32(0, true) !== 0x46546c67) throw new Error("house.glb nie je GLB");
@@ -19,7 +19,7 @@ export function readHouse(buffer, { originSJTSK: [ox, oy], rotationDeg, zFloorBp
     }
     return out;
   };
-  const parts = g.scenes[0].nodes.map((i) => g.nodes[i]).map((n) => ({ category: n.extras.category,
+  const parts = g.scenes[0].nodes.map((i) => g.nodes[i]).map((n) => ({ category: n.extras.category, decor: !!n.extras.decor, soil: n.extras.soil === undefined ? null : n.extras.soil + zFloorBpv,
     meshes: g.meshes[n.mesh].primitives.map((p) => ({ color: g.materials[p.material].pbrMetallicRoughness.baseColorFactor, pos: read(p.attributes.POSITION, true), nor: read(p.attributes.NORMAL, false) })) }));
   const toMap = ([x, y]) => [ox + x * cos - y * sin, oy + x * sin + y * cos];
   const polys = (list) => list.map((poly) => poly.map((ring) => ring.map(toMap)));

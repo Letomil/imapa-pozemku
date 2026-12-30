@@ -5,6 +5,7 @@ export const CONFIG = {
   scope: "https://www.googleapis.com/auth/drive",
   gardenFile: "garden.json",
   homeFile: "dom.json",
+  bedsFile: "zahradky.json",
   folderName: "iMapaParcely",
   backupFolder: "zaloha",
   backupEveryMin: 60,

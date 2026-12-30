@@ -1,5 +1,5 @@
-// Overí garden.json, súbory denníka a dom.json voči schéme.
-// Použitie: node validate.mjs <garden.json> [log/RRRR.json ...] [dom.json]  alebo  node validate.mjs <dom.json>
+// Overí garden.json, súbory denníka, dom.json a zahradky.json voči schéme a odkazy medzi záznamami.
+// Použitie: node validate.mjs [garden.json] [log/RRRR.json ...] [dom.json] [zahradky.json]. Odkazy na záhradky sa overia, len keď je zadaný aj garden.json.
 import fs from "node:fs";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
@@ -11,11 +11,13 @@ addFormats(ajv);
 ajv.addSchema(load(new URL("garden.schema.json", schemaDir)));
 ajv.addSchema(load(new URL("log.schema.json", schemaDir)));
 ajv.addSchema(load(new URL("dom.schema.json", schemaDir)));
+ajv.addSchema(load(new URL("zahradky.schema.json", schemaDir)));
 
 const files = process.argv.slice(2);
 const isDom = (f) => "quantities" in load(f);
-const domFiles = files.filter(isDom);
-const [gardenFile, ...logFiles] = files.filter((f) => !isDom(f));
+const isBeds = (f) => "plantings" in load(f);
+const domFiles = files.filter(isDom), bedFiles = files.filter(isBeds);
+const [gardenFile, ...logFiles] = files.filter((f) => !isDom(f) && !isBeds(f));
 let failed = false;
 const check = (file, id) => {
   const ok = ajv.validate(id, load(file));
@@ -29,6 +31,20 @@ for (const f of domFiles) {
   check(f, "https://letomil.github.io/imapa-pozemku/schema/dom.schema.json");
   const { quantities, readings } = load(f), ids = new Set(quantities.map((q) => q.id));
   for (const r of readings) if (!ids.has(r.quantityId)) missing.push(`reading ${r.id} → quantityId`);
+}
+for (const f of bedFiles) {
+  check(f, "https://letomil.github.io/imapa-pozemku/schema/zahradky.schema.json");
+  const { beds, crops, plantings, events } = load(f), all = [...beds, ...crops, ...plantings, ...events], [b, c, p] = [beds, crops, plantings].map((l) => new Map(l.map((r) => [r.id, r])));
+  if (new Set(all.map((r) => r.id)).size !== all.length) missing.push("záhradky: opakované id");
+  for (const r of plantings) { if (!b.has(r.bedId)) missing.push(`planting ${r.id} → bedId`); if (!c.has(r.cropId)) missing.push(`planting ${r.id} → cropId`); }
+  for (const e of events) {
+    if (!b.has(e.bedId)) missing.push(`event ${e.id} → bedId`);
+    for (const id of e.plantIds || []) if (p.get(id)?.bedId !== e.bedId) missing.push(`event ${e.id} → plantIds ${id}`);
+  }
+  if (gardenFile) {
+    const areas = new Set(load(gardenFile).features.filter((r) => r.type === "zahon").map((r) => r.id));
+    for (const r of beds) if (!areas.has(r.id)) missing.push(`bed ${r.id} → objekt zahon v garden.json`);
+  }
 }
 if (gardenFile) {
   check(gardenFile, "https://letomil.github.io/imapa-pozemku/schema/garden.schema.json");

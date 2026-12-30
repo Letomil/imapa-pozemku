@@ -13,7 +13,7 @@ const green = (latin = "") => { const l = latin.toLowerCase(); return GREENS[l] 
 const FROM = { gulata: 0.25, kuzel: 0.16, ker: 0.02, palmeta: 0.2 }; // kde koruna začína (podiel výšky)
 
 // Náhoda daná id stromu, aby strom vyzeral pri každom prekreslení rovnako.
-function random(text) {
+export function random(text) {
   let h = 2166136261;
   for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   return () => { h = Math.imul(h ^ (h >>> 15), 2246822507) + 0x6d2b79f5 | 0; return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
@@ -127,6 +127,8 @@ export function createTreeLayer(id, origin, zAt) {
   return {
     setTrees,
     add(object) { scene.add(object); map?.triggerRepaint(); },
+    drop(object) { scene.remove(object); },
+    repaint() { map?.triggerRepaint(); },
     layer: {
       id, type: "custom", renderingMode: "3d",
       onAdd(m, gl) {
