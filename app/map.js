@@ -92,6 +92,7 @@ export function createMap(container) {
   return {
     map, ready, setBase, setKn,
     get base() { return localStorage.getItem("base"); },
+    get homeBearing() { return view?.bearing || 0; }, // čo je hore pri pohľade na celý pozemok
     get kn() { return localStorage.getItem("kn") !== "0"; },
     setParcels(fc) { ready.then(() => map.getSource("parcels").setData(fcToLngLat(fc))); },
     setContours(fc) { ready.then(() => map.getSource("contours").setData(fc)); },

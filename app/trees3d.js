@@ -1,9 +1,9 @@
-// Stromy v 3D pohľade: zaoblené koruny kreslené cez three.js ako vlastná vrstva MapLibre.
+// Stromy v 3D pohľade: zaoblené koruny kreslené cez three.js ako vlastná vrstva MapLibre. V tej istej scéne je aj dom (house3d.js).
 // Miestne osi scény: x, y ako S-JTSK v metroch od stredu pozemku, z hore. Načíta sa len s view3d.js.
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js";
+import { SUN } from "./config.js";
 import { toLngLat } from "./geo.js";
 
-export const SUN = [-0.5, -0.45, 0.85]; // smer k slnku; view3d.js podľa neho kladie tiene na zem
 
 // Farba koruny podľa latinského mena druhu, inak bežná zelená.
 const GREENS = { malus: "#7c9f42", pyrus: "#5f8f4a", "prunus domestica": "#5f8f55", "prunus avium": "#5b8a3a", "prunus cerasus": "#6b9445",
@@ -13,7 +13,7 @@ const green = (latin = "") => { const l = latin.toLowerCase(); return GREENS[l] 
 const FROM = { gulata: 0.25, kuzel: 0.16, ker: 0.02, palmeta: 0.2 }; // kde koruna začína (podiel výšky)
 
 // Náhoda daná id stromu, aby strom vyzeral pri každom prekreslení rovnako.
-function random(text) {
+export function random(text) {
   let h = 2166136261;
   for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   return () => { h = Math.imul(h ^ (h >>> 15), 2246822507) + 0x6d2b79f5 | 0; return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
@@ -126,6 +126,9 @@ export function createTreeLayer(id, origin, zAt) {
 
   return {
     setTrees,
+    add(object) { scene.add(object); map?.triggerRepaint(); },
+    drop(object) { scene.remove(object); },
+    repaint() { map?.triggerRepaint(); },
     layer: {
       id, type: "custom", renderingMode: "3d",
       onAdd(m, gl) {

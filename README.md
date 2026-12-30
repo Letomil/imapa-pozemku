@@ -10,11 +10,13 @@ Repozitár obsahuje len kód. Údaje o konkrétnom pozemku (hranice, model domu,
 
 Klik na dom alebo tlačidlo „Dom“ otvorí stránku domu so sledovanými veličinami (elektrina, plyn, soľ a ďalšie, ktoré si používateľ pridá). Pri merači sa zapisuje stav a spotreba sa dopočíta, pri dávke pridané množstvo.
 
+Klik na záhradku (objekt typu `zahon`) alebo tlačidlo „Záhradka“ otvorí jej plán. Ťuknutím alebo ťahaním sa vyberú políčka a rastliny, jedným zápisom sa dá zasadiť, zozbierať, okopať či pridať poznámka pre celý výber. Zápis ide k zvolenému dňu. V 3D pohľade sa rastliny kreslia podľa zápisov aj s odhadom rastu. Plodiny si pridáva používateľ, sú v dátach, nie v kóde.
+
 Skúška bez Disku: `node tools/serve.mjs` a otvoriť `http://localhost:8080/?demo`, číta z lokálneho `data/` a ukladá do prehliadača.
 
 ## Dáta
 
-Na zdieľanom Disku: `garden.json` (mapa: miesto, druhy, referenčné body, merania, objekty, rastliny), `log/RRRR.json` (denník po rokoch), `dom.json` (veličiny a odpočty domu, vznikne pri prvom zápise), `photos/` a `podklady/`. Schéma je v [`schema/`](schema/), kontrola: `node tools/validate.mjs garden.json log/2026.json dom.json`.
+Na zdieľanom Disku: `garden.json` (mapa: miesto, druhy, referenčné body, merania, objekty, rastliny), `log/RRRR.json` (denník po rokoch), `dom.json` (veličiny a odpočty domu, vznikne pri prvom zápise), `zahradky.json` (plodiny, výsadby a zápisy záhradiek), `photos/` a `podklady/`. Schéma je v [`schema/`](schema/), kontrola: `node tools/validate.mjs garden.json log/2026.json dom.json zahradky.json`.
 
 ## Nástroje (`tools/`)
 
@@ -27,14 +29,17 @@ Skripty pre Node.js na prípravu podkladov. Inštalácia: `cd tools && npm insta
 | `step_footprint.mjs <subor.stp> <vystup.svg>` | Pôdorys telies ako SVG |
 | `fit_house.mjs` | Osadí model domu do S-JTSK podľa rohov strechy z ortofota, zapíše `data/georef.json` |
 | `overlay_check.mjs` | Kontrolný náhľad: ortofoto, hranice KN a osadený model |
-| `step_to_gltf.mjs` | Prevod modelu domu na `house.glb` (3D) a `house_footprint.geojson` (2D pôdorys v S-JTSK) |
+| `step_to_gltf.mjs` | Prevod modelu domu zo STEP na `house_step.glb` a `house_step_footprint.geojson` (podklad pre `house_roofs.mjs`) |
+| `house_roofs.mjs` | Z mračna bodov a `data/house_roofs.json` pripraví dom s rovnými strechami `house.glb` (3D) a `house_footprint.geojson` (2D pôdorys, dvor zvlášť) a vypíše odchýlku od skenu |
 | `sample_dmr.mjs [krok] [buffer]` | Výšky terénu DMR 6.0 v mriežke nad pozemkom cez službu ZBGIS |
 | `laz_extract.mjs <priecinok> [buffer]` | Z LAZ súborov LLS vyberie body nad pozemkom |
 | `tree_detect.mjs [min_vyska] [okno]` | Kandidáti na stromy z mračna bodov (výška porastu, vrcholy, koruny) |
 | `render_trees.mjs [od] [do]` | Kontrolný obrázok úseku pozemku: ortofoto, hranice a kandidáti |
 | `init_garden.mjs` | Prvý `garden.json` z podkladov fázy 0 (prepisuje, len raz) |
 | `home_calc.test.mjs` | Testy výpočtu spotreby: `node --test tools/home_calc.test.mjs` |
-| `validate.mjs <garden.json> [log...] [dom.json]` | Kontrola voči schéme a odkazov medzi záznamami |
+| `bed_feature.mjs [--demo]` | Pripraví záznam záhradky z modelu domu do `data/zahon.json`; s `--demo` ho vloží do lokálneho `data/garden.json` |
+| `beds_calc.test.mjs` | Testy záhradiek (mriežka, výber, rast): `node --test tools/beds_calc.test.mjs` |
+| `validate.mjs [garden.json] [log...] [dom.json] [zahradky.json]` | Kontrola voči schéme a odkazov medzi záznamami |
 | `remote_zip.mjs list\|get` | Výpis a rozbalenie jedného súboru z veľkého ZIP na serveri bez stiahnutia celého archívu |
 
 Súradnice pozemku čítajú skripty z `data/site.local.json`, ktorý v repozitári nie je.

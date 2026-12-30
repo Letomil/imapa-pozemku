@@ -10,6 +10,10 @@ import { startMeasure } from "./measure.js";
 import { terrainZ } from "./survey.js";
 import { createHome } from "./home.js";
 import { emptyHome } from "./home-data.js";
+import { createBeds, bedFeatures } from "./beds.js";
+import { emptyBeds, BED_COLS } from "./beds-data.js";
+import { Day } from "./day.js";
+import { toLngLat } from "./geo.js";
 import { STATUS, CONFIG } from "./config.js";
 
 const $ = (s) => document.querySelector(s);
@@ -17,9 +21,10 @@ const demo = new URLSearchParams(location.search).has("demo");
 const source = demo ? new LocalSource() : new DriveSource();
 const store = new Store(source);
 const homeStore = new Store(demo ? new LocalFile(CONFIG.homeFile, emptyHome) : new DriveFile(source, CONFIG.homeFile, emptyHome), ["quantities", "readings"]);
-const stores = [store, homeStore];
+const bedStore = new Store(demo ? new LocalFile(CONFIG.bedsFile, emptyBeds, true) : new DriveFile(source, CONFIG.bedsFile, emptyBeds), BED_COLS);
+const stores = [store, homeStore, bedStore];
 const mapView = createMap($("#map"));
-window.imapa = { map: mapView.map, store, homeStore };
+window.imapa = { map: mapView.map, store, homeStore, bedStore, get beds() { return beds; } };
 const sheet = createSheet($("#sheet"), store, () => mapView.select(null), { onMeasure: (id) => measure("plant", id) });
 let zAt = null;
 
@@ -36,7 +41,7 @@ function measure(what, plantId) {
 $("#legend").innerHTML = Object.values(STATUS).map((s) => `<span><i style="background:${s.color}"></i>${s.name.split(" ")[0]}</span>`).join("");
 
 const STATE_TEXT = { ok: "Uložené", pending: "Čaká na uloženie", saving: "Ukladám…", error: "Neuložené", auth: "Prihlásiť znova" };
-// Spoločný stav oboch súborov: ukáže sa ten horší.
+// Spoločný stav všetkých súborov: ukáže sa ten horší.
 const worst = () => ["auth", "error", "saving", "pending"].map((s) => stores.find((x) => x.state === s)).find(Boolean) || store;
 function renderStatus() {
   const { state, message } = worst(), n = stores.reduce((sum, s) => sum + s.pendingCount(), 0);
@@ -46,7 +51,7 @@ function renderStatus() {
   b.title = message;
 }
 for (const s of stores) s.addEventListener("status", renderStatus);
-store.addEventListener("change", () => mapView.setGarden(store.garden));
+store.addEventListener("change", () => { mapView.setGarden(store.garden); $("#beds-open").hidden = !bedFeatures(store.garden).length; });
 
 const saveAll = () => stores.forEach((s) => s.garden && s.save());
 $("#status").onclick = async () => {
@@ -59,8 +64,17 @@ $("#status").onclick = async () => {
 // Stránka domu má vlastnú adresu #dom, aby ju zatvorilo aj tlačidlo Späť v telefóne.
 const home = createHome($("#home"), homeStore);
 const showHome = () => { if (location.hash !== "#dom") location.hash = "dom"; };
-const route = () => { const on = location.hash === "#dom" && !!store.garden; if (on) { sheet.close(); menu.hidden = true; } home.toggle(on); };
+// Záhradka má adresu #zahradka/<id>, bez id sa otvorí jediná záhradka alebo zoznam.
+const day = new Day(), beds = createBeds($("#beds"), { store: bedStore, mapStore: store, day, mapUp: () => mapView.homeBearing, on3d: showBed3d });
+const showBed = (id) => { location.hash = `zahradka${id ? `/${id}` : ""}`; };
+const route = () => {
+  const [page, id] = location.hash.slice(1).split("/"), on = !!store.garden && ["dom", "zahradka"].includes(page);
+  if (on) { sheet.close(); menu.hidden = true; }
+  home.toggle(on && page === "dom");
+  beds.toggle(on && page === "zahradka", id);
+};
 $("#home-open").onclick = showHome;
+$("#beds-open").onclick = () => showBed();
 window.addEventListener("hashchange", route);
 
 mapView.onPick((hit) => {
@@ -69,6 +83,7 @@ mapView.onPick((hit) => {
   if (hit.kind === "house") { sheet.close(); showHome(); }
   else if (hit.kind === "plant") sheet.showPlant(hit.id);
   else if (hit.kind === "ref") sheet.showRef(hit.id);
+  else if (store.get("features", hit.id).type === "zahon") { sheet.close(); showBed(hit.id); }
   else sheet.showFeature(hit.id);
 });
 
@@ -78,9 +93,18 @@ async function set3d(on) {
   want3d = on;
   try {
     await mapView.ready;
-    if (on) { const { createView3d } = await import("./view3d.js"); view3d ||= createView3d({ mapView, store, terrain, footprint }); }
+    if (on) { const { createView3d } = await import("./view3d.js"); view3d ||= createView3d({ mapView, store, source, terrain, footprint, bedStore, day }); await view3d.prepare(); }
     view3d?.toggle(want3d);
   } catch (e) { console.error(e); want3d = false; alert(`3D pohľad sa nepodarilo zapnúť (${e.message}).`); }
+}
+
+// Zo stránky záhradky: zapne 3D a priblíži na ňu.
+async function showBed3d(id) {
+  location.hash = "";
+  const ring = store.get("features", id).geometry.coordinates.flat(store.get("features", id).geometry.type === "Polygon" ? 1 : 2), mid = [0, 1].map((k) => (Math.min(...ring.map((p) => p[k])) + Math.max(...ring.map((p) => p[k]))) / 2);
+  const view = { center: toLngLat(mid), zoom: 21.1 };
+  if (view3d?.on) mapView.map.easeTo({ ...view, duration: 900, freezeElevation: true });
+  else if (terrain) { mapView.map.jumpTo(view); await set3d(true); }
 }
 
 // Menu vrstiev: podklad, hranice KN, úprava hranice pozemku.
@@ -141,6 +165,7 @@ async function start() {
     source.loadJson(site.terrain.file).then((t) => { terrain = t; mapView.setContours(contours(t)); zAt = terrainZ(t); }).catch((e) => console.warn("Terén", e));
     $("#msg").textContent = "";
     $("#home-open").hidden = false;
+    beds.load();
     home.load(); // na pozadí, aby sa dopísali aj zápisy odložené v telefóne
     route();
   } catch (e) {

@@ -1,4 +1,4 @@
-// Stav jedného súboru s dátami (garden.json alebo dom.json), neuložené zmeny a bezpečné ukladanie.
+// Stav jedného súboru s dátami (garden.json, dom.json alebo zahradky.json), neuložené zmeny a bezpečné ukladanie.
 // Pravidlá (schéma v1): záznam sa mení celý, novšie updatedAt vyhrá, nič sa nemaže.
 import { AuthError } from "./drive.js";
 
@@ -40,24 +40,33 @@ export class Store extends EventTarget {
       if (v === undefined || v === "" || (typeof v === "number" && Number.isNaN(v))) delete rec[k];
       else rec[k] = v;
     }
-    rec.updatedAt = new Date().toISOString();
+    rec.updatedAt = this.now || new Date().toISOString();
     rec.updatedBy = this.source.user;
     this.garden[col] = this.garden[col].map((r) => (r.id === id ? rec : r));
     (this.pending[col] ||= {})[id] = rec;
+    this.commit();
+  }
+
+  add(col, fields) {
+    const now = this.now || new Date().toISOString(), by = this.source.user;
+    const rec = { id: crypto.randomUUID(), createdAt: now, createdBy: by, updatedAt: now, updatedBy: by, ...fields };
+    this.garden[col].push(rec);
+    (this.pending[col] ||= {})[rec.id] = rec;
+    this.commit();
+    return rec;
+  }
+
+  commit() {
+    if (this.now) return;
     this.persist();
     this.emit("change");
     this.save();
   }
 
-  add(col, fields) {
-    const now = new Date().toISOString(), by = this.source.user;
-    const rec = { id: crypto.randomUUID(), createdAt: now, createdBy: by, updatedAt: now, updatedBy: by, ...fields };
-    this.garden[col].push(rec);
-    (this.pending[col] ||= {})[rec.id] = rec;
-    this.persist();
-    this.emit("change");
-    this.save();
-    return rec;
+  // Viac zmien naraz: spoločný čas, jedno prekreslenie a jeden zápis.
+  batch(fn) {
+    this.now = new Date().toISOString();
+    try { return fn(); } finally { this.now = null; this.commit(); }
   }
 
   // Ak sa verzia na Disku zmenila, načíta ju, vloží do nej naše zmeny a až potom zapíše.

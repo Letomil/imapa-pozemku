@@ -1,17 +1,26 @@
-// Skúška 3D pohľadu (IM18): terén z DMR a dom priamo v MapLibre, stromy cez three.js (trees3d.js).
+// Skúška 3D pohľadu (IM18, IM19, IM30): terén z DMR priamo v MapLibre, stromy, dom a záhradka cez three.js (trees3d.js, house3d.js, plants3d.js).
 // Načíta sa až po zapnutí v menu. Po vypnutí odstráni všetko, čo do mapy pridal.
-import { STATUS } from "./config.js";
+import { STATUS, SUN } from "./config.js";
 import { toLngLat, toSJTSK, geomToLngLat } from "./geo.js";
-import { createTreeLayer, treeModel, SUN } from "./trees3d.js";
+import { createTreeLayer, treeModel } from "./trees3d.js";
+import { readHouse, houseMesh } from "./house3d.js";
+import { createPlants } from "./plants3d.js";
+import { bedFeatures, bedFrame } from "./beds.js";
+import { bedModel, outline, toMap, insideRing, toDay, toIso } from "./beds-calc.js";
+import { createDayBar } from "./day.js";
 
-const HOUSE_H = 4; // výška domu nad podlahou v m, zatiaľ plochá strecha
+const HOUSE_H = 4; // výška náhradného hranola nad podlahou v m, keď model domu chýba alebo je starý
 const PITCH = 60, MAX_PITCH = 75;
 const TEST_TREES = 100, TEST_MS = 8000;
-// MapLibre osadí teleso podľa výšky v jeho strede, zvlášť v každej dlaždici, kam zasahuje. Aby to vyšlo rovnako
+// Náhradný hranol domu: MapLibre osadí teleso podľa výšky v jeho strede, zvlášť v každej dlaždici, kam zasahuje. Aby to vyšlo rovnako
 // (inak má dom na hranici dlaždíc dve strechy), dom je vo väčších dlaždiciach (HOUSE_ZOOM, presnosť 0,1 m), aby ho
 // ich okraj neodrezal, a výšky celého pozemku sú v jednej dlaždici: 1024 px pri zoome 13 je asi 3 m na bod.
-const DEM_ZOOM = 13, HOUSE_ZOOM = 15, EMPTY = { type: "FeatureCollection", features: [] };
-const LAYERS = ["shadows-3d", "status-3d", "house-3d", "trees-3d"], SOURCES = ["shadows-3d", "house-3d", "dmr"];
+const DEM_ZOOM = 13, DEM_SIZE = 1024, HOUSE_ZOOM = 15, EMPTY = { type: "FeatureCollection", features: [] };
+const LAYERS = ["beds-3d", "paving-3d", "shadows-3d", "status-3d", "house-3d", "trees-3d"], SOURCES = ["beds-3d", "paving-3d", "shadows-3d", "house-3d", "dmr"];
+const FLAT_HOUSE = ["house-fill", "house-line"]; // obrys domu z 2D, v 3D by trčal spod múrov
+// Farebné plochy, ktoré v 3D nahradí dlažba a model. Ostávajú priehľadné, aby sa na ne dalo kliknúť.
+const COVERED = ["spevnena_plocha", "terasa", "letna_kuchyna", "zahon"], NO_LINE = ["letna_kuchyna", "zahon"];
+const SOIL = "#6b5544", PLAY_DAY_MS = 40; // farba hliny na teréne, prehrávanie: ms na deň
 const SKY = "#cfe8f7";
 
 // ---------- Terén ----------
@@ -42,6 +51,25 @@ export function heightField({ points, step_m: step }, margin = 100) {
   };
 }
 
+// Výšky v mape majú bod len každé asi 3 m, preto by sa svah za múrikom záhradky rozlial cez jej roh dovnútra.
+// Body, ktoré na záhradku ešte dosiahnu, preto nesmú byť vyššie než tesne pod hlinou. Terén sa tým nikde nezvýši.
+function belowSoil(zAt, parts, lat) {
+  const reach = (40075016.686 * Math.cos((lat * Math.PI) / 180) * Math.SQRT2) / (2 ** DEM_ZOOM * DEM_SIZE), UNDER = 0.06;
+  const beds = parts.filter((p) => p.soil !== null).map((part) => {
+    const tris = part.meshes.flatMap(({ pos }) => pos.flatMap((_, i) => (i % 3 ? [] : [pos.slice(i, i + 3)]))), all = tris.flat();
+    const [x, y] = [0, 1].map((k) => (Math.min(...all.map((p) => p[k])) + Math.max(...all.map((p) => p[k]))) / 2);
+    return { tris, x, y, r: Math.max(...all.map((p) => Math.hypot(p[0] - x, p[1] - y))) + reach, top: part.soil - UNDER };
+  });
+  const near = (x, y, tri) => insideRing([x, y], tri) || tri.some((a, i) => {
+    const b = tri[(i + 1) % 3], dx = b[0] - a[0], dy = b[1] - a[1], k = Math.min(Math.max(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1), 0), 1);
+    return Math.hypot(x - a[0] - k * dx, y - a[1] - k * dy) < reach;
+  });
+  return (x, y) => {
+    const z = zAt(x, y), bed = beds.find((b) => z > b.top && Math.hypot(x - b.x, y - b.y) < b.r && b.tris.some((t) => near(x, y, t)));
+    return bed ? bed.top : z;
+  };
+}
+
 // Dlaždice výšok (kódovanie terrarium) pre raster-dem. Na malom území stačí lineárny prevod Mercator → S-JTSK.
 function demProtocol(zAt, base, center) {
   const merc = (ll) => maplibregl.MercatorCoordinate.fromLngLat(ll);
@@ -50,7 +78,7 @@ function demProtocol(zAt, base, center) {
   const o = at(c.x, c.y), px = at(c.x + d, c.y), py = at(c.x, c.y + d);
   const A = [(px[0] - o[0]) / d, (py[0] - o[0]) / d, (px[1] - o[1]) / d, (py[1] - o[1]) / d];
   return async ({ url }) => {
-    const [z, tx, ty] = url.split("://")[1].split("/").map(Number), size = 2 ** z, N = z === DEM_ZOOM ? 1024 : 256;
+    const [z, tx, ty] = url.split("://")[1].split("/").map(Number), size = 2 ** z, N = z === DEM_ZOOM ? DEM_SIZE : 256;
     const img = new ImageData(N, N);
     for (let r = 0, k = 0; r < N; r++) for (let s = 0; s < N; s++, k += 4) {
       const dx = (tx + (s + 0.5) / N) / size - c.x, dy = (ty + (r + 0.5) / N) / size - c.y;
@@ -80,28 +108,127 @@ function extraTrees(plants, total) {
   return out;
 }
 
-export function createView3d({ mapView, store, terrain, footprint }) {
+export function createView3d({ mapView, store, source, terrain, footprint, bedStore, day }) {
   const { map } = mapView;
-  const zAt = heightField(terrain);
+  let zAt = heightField(terrain);
   const base = Math.floor(Math.min(...terrain.points.map((p) => p[2]))); // výšky v mape sú od najnižšieho bodu
   const mid = (k) => { const v = terrain.points.map((p) => p[k]); return (Math.min(...v) + Math.max(...v)) / 2; };
   const center = [mid(0), mid(1)], treeLayer = createTreeLayer("trees-3d", center, (x, y) => zAt(x, y) - base);
-  maplibregl.addProtocol("dmr", demProtocol(zAt, base, center));
+  maplibregl.addProtocol("dmr", demProtocol((x, y) => zAt(x, y), base, center));
 
   const houseRings = footprint.features.filter((f) => f.properties.category === "dom").flatMap((f) => f.geometry.coordinates.map((poly) => poly[0]));
   const corners = houseRings.flatMap((ring) => ring.slice(1)); // priemer rohov je stred, podľa ktorého MapLibre teleso osadí
   const houseC = [0, 1].map((k) => corners.reduce((sum, p) => sum + p[k], 0) / corners.length);
   const houseTop = store.garden.site.house.zFloorBpv + HOUSE_H;
 
+  const plants = createPlants(treeLayer);
   let on = false, trees = [], extra = 0, panel = null;
+
+  // ---------- Dom ----------
+  // faces: rovinné plochy na klikanie, body v S-JTSK a výška od nuly mapy.
+  // Časť domu s vlastným záznamom v mape (owner.props) otvorí jeho kartu.
+  let house = null, houseLoad = null, faces = [], flatPaint = null, decor = null;
+
+  function loadHouse() {
+    const { house: site } = store.garden.site;
+    return houseLoad ||= source.loadBinary(site.model).then((buffer) => {
+      house = readHouse(buffer, site);
+      faces = house.parts.flatMap((part) => {
+        const feature = part.category !== "dom" && store.garden.features.find((f) => f.type === part.category && !f.voided && !f.validTo);
+        // Letná kuchyňa a schody majú vlastnú kartu ako v 2D. Okolie bez záznamu len zakrýva dom za sebou (props null).
+        part.owner = { props: feature ? { kind: "feature", id: feature.id } : ["dom", "letna_kuchyna"].includes(part.category) ? { kind: "house" } : null };
+        return part.meshes.flatMap(({ pos }) => pos.flatMap((_, i) => (i % 3 ? [] : [{ owner: part.owner, points: pos.slice(i, i + 3).map(([x, y, z]) => [x, y, z - base]) }])));
+      });
+      treeLayer.add(houseMesh({ parts: house.parts.filter((p) => !p.decor) }, center, base));
+      if (house.parts.some((p) => p.decor)) treeLayer.add(decor = houseMesh({ parts: house.parts.filter((p) => p.decor) }, center, base));
+      // Hrany záhradky a schodov by riedka mriežka výšok rozmazala do svahu. Prejaví sa pri zapnutí 3D.
+      const patch = (p) => house.ground.find((q) => inside({ x: p[0], y: p[1] }, q.ring.map(([x, y]) => ({ x, y }))));
+      zAt = belowSoil(heightField({ ...terrain, points: terrain.points.map((p) => [p, patch(p)]).filter(([, q]) => !q || q.z !== null).map(([p, q]) => (q ? [p[0], p[1], q.z] : p)) }), house.parts, toLngLat(center)[1]);
+      if (on) { drawHouse(); drawBeds(); }
+    }).catch((e) => {
+      console.warn("Model domu", e);
+      houseLoad = null; // pri ďalšom zapnutí skúsiť znova
+      if (on) drawBox();
+    });
+  }
+
+  // Dlažba a tieň domu na teréne, bez zafarbenia plôch z 2D pod nimi.
+  function drawHouse() {
+    if (!house) return;
+    drawShadows();
+    map.getSource("paving-3d").setData({ type: "FeatureCollection", features: house.paving.map((p) => ({ type: "Feature", properties: { color: p.color }, geometry: geomToLngLat({ type: "MultiPolygon", coordinates: p.polys }) })) });
+    flatPaint ||= [["features-fill", "fill-opacity"], ["features-line", "line-opacity"]].map(([id, prop]) => [id, prop, map.getPaintProperty(id, prop)]);
+    for (const [id, prop, value] of flatPaint) map.setPaintProperty(id, prop, ["match", ["get", "type"], id === "features-fill" ? COVERED : NO_LINE, 0, value ?? 1]);
+  }
+
+  function drawBox() {
+    const lo = zAt(...houseC) - base - 1, hi = houseTop - base, at = (p, z) => [p[0], p[1], z];
+    faces = houseRings.flatMap((ring) => [ring.map((p) => at(p, hi)), ...ring.slice(1).map((p, i) => [at(ring[i], lo), at(p, lo), at(p, hi), at(ring[i], hi)])]).map((points) => ({ owner: { props: { kind: "house" } }, points }));
+    map.addSource("house-3d", { type: "geojson", tolerance: 0, maxzoom: HOUSE_ZOOM, data: { type: "Feature", properties: {},
+      geometry: geomToLngLat({ type: "MultiPolygon", coordinates: houseRings.map((ring) => [ring]) }) } });
+    map.addLayer({ id: "house-3d", type: "fill-extrusion", source: "house-3d",
+      paint: { "fill-extrusion-color": "#e8d5c4", "fill-extrusion-height": houseTop - zAt(...houseC) } }, "trees-3d");
+  }
+
+  function drawShadows() {
+    const dom = house ? [{ type: "Feature", properties: {}, geometry: geomToLngLat({ type: "MultiPolygon", coordinates: house.shadow }) }] : [];
+    map.getSource("shadows-3d")?.setData({ type: "FeatureCollection", features: [...dom, ...trees.map(shadow)] });
+  }
 
   function drawTrees() {
     const species = new Map(store.garden.species.map((s) => [s.id, s]));
     const plants = store.garden.plants.filter((p) => !p.voided);
     trees = [...plants, ...extraTrees(plants, extra)].map((p) => treeModel(p, species.get(p.speciesId)));
     treeLayer.setTrees(trees);
-    map.getSource("shadows-3d")?.setData({ type: "FeatureCollection", features: trees.map(shadow) });
+    drawShadows();
   }
+
+  // ---------- Záhradky ----------
+  // Záhradka v modeli domu má hlinu vo výške modelu, iné sú na teréne a hlina je plocha na ňom.
+  function drawBeds() {
+    const soil = [], list = [], parts = house?.parts.filter((p) => p.category === "zahradka") || [];
+    for (const part of parts) part.owner.props = null;
+    for (const f of bedStore.garden ? bedFeatures(store.garden) : []) {
+      const frame = bedFrame(f, bedStore.garden), rings = outline(f.geometry, frame), pts = rings.flat(), mid = toMap(frame, [0, 1].map((k) => (Math.min(...pts.map((p) => p[k])) + Math.max(...pts.map((p) => p[k]))) / 2));
+      const mine = parts.filter((p) => p.meshes.some(({ pos }) => pos.some((_, i) => i % 3 === 0 && insideRing(mid, pos.slice(i, i + 3))))), top = mine.find((p) => p.soil !== null)?.soil ?? null;
+      for (const p of parts) if (mine.includes(p) || (p.decor && top !== null)) p.owner.props = { kind: "feature", id: f.id };
+      if (top === null) soil.push({ type: "Feature", properties: {}, geometry: geomToLngLat(f.geometry) });
+      list.push({ id: f.id, plants: bedModel(bedStore.garden, f.id).plants, turn: (frame.rotationDeg * Math.PI) / 180,
+        toScene: (x, y) => { const p = toMap(frame, [x, y]); return [p[0] - center[0], p[1] - center[1]]; },
+        z: (x, y) => (top ?? zAt(...toMap(frame, [x, y]))) - base, inside: (x, y) => rings.some((r) => insideRing([x, y], r)) });
+    }
+    if (decor) decor.visible = !parts.some((p) => p.decor && p.owner.props); // ozdobné riadky len bez záznamu v mape
+    map.getSource("beds-3d")?.setData({ type: "FeatureCollection", features: soil });
+    plants.setBeds(list);
+    showDayBar(list.length > 0);
+  }
+
+  // Zvolený deň: posúvatko dole na mape, ▶ prehrá rast do konca sezóny.
+  let bar = null, playing = 0;
+  function showDayBar(want) {
+    if (want === !!bar) return;
+    if (!want) { stopPlay(); bar.remove(); bar = null; return; }
+    const el = document.createElement("div");
+    el.id = "day3d";
+    document.body.append(el);
+    bar = createDayBar(el, day);
+    const play = document.createElement("button");
+    Object.assign(play, { type: "button", className: "play", textContent: "▶", title: "Prehrať rast" });
+    el.querySelector(".dayrow").prepend(play);
+    play.onclick = () => (playing ? stopPlay() : startPlay(play));
+    el.addEventListener("pointerdown", (e) => { if (e.target !== play) stopPlay(); }, true);
+  }
+  function startPlay(button) {
+    const from = toDay(day.value), y = Number(day.value.slice(0, 4)), stop = toDay(`${y}-11-25`), to = from < stop - 20 ? stop : toDay(`${y + 1}-11-25`), t0 = performance.now();
+    button.textContent = "⏸";
+    playing = requestAnimationFrame(function step(now) {
+      const t = Math.min(from + Math.max(now - t0, 0) / PLAY_DAY_MS, to);
+      day.set(toIso(t));
+      if (t < to) playing = requestAnimationFrame(step); else stopPlay();
+    });
+  }
+  function stopPlay() { cancelAnimationFrame(playing); playing = 0; const b = bar && document.querySelector("#day3d .play"); if (b) b.textContent = "▶"; }
+  const onDay = () => plants.show(toDay(day.value));
 
   // ---------- Klik ----------
   // queryRenderedFeatures pri telesách a bodoch neráta s výškou terénu, preto sa premietnu na obrazovku tu.
@@ -143,11 +270,13 @@ export function createView3d({ mapView, store, terrain, footprint }) {
         if (Math.hypot(point.x - a.x - k * dx, point.y - a.y - k * dy) < Math.max((perM * q.ra) / a.w, 6)) hit(a.w, { kind: "plant", id: tree.id });
       }
     }
-    const ground = zAt(...houseC) - base - 1;
-    for (const ring of houseRings) {
-      const lo = ring.map((p) => project(p[0], p[1], ground)), hi = ring.map((p) => project(p[0], p[1], houseTop - base));
-      const faces = [hi, ...ring.slice(1).map((_, i) => [lo[i], lo[i + 1], hi[i + 1], hi[i]])];
-      for (const f of faces) if (inside(point, f)) hit(Math.min(...f.map((p) => p.w)), { kind: "house" });
+    for (const q of plants.spheres) {
+      const c = project(q.x + center[0], q.y + center[1], q.z);
+      if (Math.hypot(point.x - c.x, point.y - c.y) < (perM * q.r) / c.w) hit(c.w, { kind: "feature", id: q.bed });
+    }
+    for (const { points, owner } of faces) {
+      const f = points.map((p) => project(...p));
+      if (f.every((p) => p.w > 0) && inside(point, f)) hit(depthAt(point, f), owner.props);
     }
     return best?.props;
   }
@@ -229,18 +358,26 @@ export function createView3d({ mapView, store, terrain, footprint }) {
     tilted = false;
     on = true;
     map.addSource("dmr", { type: "raster-dem", tiles: ["dmr://{z}/{x}/{y}"], tileSize: 256, maxzoom: DEM_ZOOM, encoding: "terrarium" });
+    map.addSource("paving-3d", { type: "geojson", tolerance: 0, data: EMPTY });
     map.addSource("shadows-3d", { type: "geojson", data: EMPTY });
-    map.addSource("house-3d", { type: "geojson", tolerance: 0, maxzoom: HOUSE_ZOOM, data: { type: "Feature", properties: {},
-      geometry: geomToLngLat({ type: "MultiPolygon", coordinates: houseRings.map((ring) => [ring]) }) } });
-    map.addLayer({ id: "house-3d", type: "fill-extrusion", source: "house-3d",
-      paint: { "fill-extrusion-color": "#e8d5c4", "fill-extrusion-height": houseTop - zAt(...houseC) } }, "labels");
+    map.addSource("beds-3d", { type: "geojson", tolerance: 0, data: EMPTY });
+    map.addLayer({ id: "beds-3d", type: "fill", source: "beds-3d", paint: { "fill-color": SOIL, "fill-opacity": 0.95 } }, "features-fill");
+    map.addLayer({ id: "paving-3d", type: "fill", source: "paving-3d", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.9, "fill-antialias": false } }, "features-fill");
     map.addLayer({ id: "shadows-3d", type: "fill", source: "shadows-3d", paint: { "fill-color": "#0d1a08", "fill-opacity": 0.3, "fill-antialias": false } }, "crowns-sel");
     // Koruny sú zelené, stav stromu ukazuje krúžok na zemi.
     map.addLayer({ id: "status-3d", type: "line", source: "crowns", paint: { "line-width": ["interpolate", ["linear"], ["zoom"], 17, 1.2, 20, 3.5],
       "line-color": ["match", ["get", "status"], ...Object.entries(STATUS).flatMap(([k, v]) => [k, v.color]), "#ffffff"] } }, "crowns-sel");
     map.addLayer(treeLayer.layer, "labels");
+    for (const id of FLAT_HOUSE) map.setLayoutProperty(id, "visibility", "none");
     drawTrees();
+    drawHouse();
+    drawBeds();
+    plants.show(toDay(day.value), true);
+    loadHouse();
     store.addEventListener("change", drawTrees);
+    store.addEventListener("change", drawBeds);
+    bedStore.addEventListener("change", drawBeds);
+    day.addEventListener("change", onDay);
     map._elevationFreeze = false; // ostáva zapnuté po animácii, ktorú prerušilo vypnutie 3D
     map.setTerrain({ source: "dmr" });
     map.setMaxPitch(MAX_PITCH);
@@ -265,10 +402,18 @@ export function createView3d({ mapView, store, terrain, footprint }) {
     panel?.remove();
     mapView.pick3d = null;
     store.removeEventListener("change", drawTrees);
+    store.removeEventListener("change", drawBeds);
+    bedStore.removeEventListener("change", drawBeds);
+    day.removeEventListener("change", onDay);
+    showDayBar(false);
+    plants.stop();
     map.stop();
     map.setTerrain(null);
     for (const id of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
     for (const id of SOURCES) if (map.getSource(id)) map.removeSource(id);
+    for (const id of FLAT_HOUSE) map.setLayoutProperty(id, "visibility", "visible");
+    for (const [id, prop, value] of flatPaint || []) map.setPaintProperty(id, prop, value);
+    flatPaint = null;
     map.dragRotate._mousePitch.disable();
     map.jumpTo({ pitch: 0 });
     map.setMaxPitch(null);
@@ -277,12 +422,25 @@ export function createView3d({ mapView, store, terrain, footprint }) {
 
   return {
     get on() { return on; },
+    // Model domu upravuje aj terén, preto naň zapnutie chvíľu počká. Keď mešká, dokreslí sa neskôr.
+    prepare: () => Promise.race([loadHouse(), new Promise((res) => setTimeout(res, 4000))]),
     toggle(want) {
       if (want === on) return;
       if (!want) { disable(); return; }
       try { enable(); } catch (e) { disable(); throw e; } // nenechať mapu napoly v 3D
     },
   };
+}
+
+// Vzdialenosť plochy v mieste kliknutia: pri rovinnej ploche sa 1/w na obrazovke mení lineárne.
+function depthAt(p, f) {
+  for (let i = 2; i < f.length; i++) {
+    const [a, b, c] = [f[0], f[i - 1], f[i]], d = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+    if (Math.abs(d) < 1e-3) continue;
+    const u = ((p.x - a.x) * (c.y - a.y) - (c.x - a.x) * (p.y - a.y)) / d, v = ((b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y)) / d;
+    return 1 / ((1 - u - v) / a.w + u / b.w + v / c.w);
+  }
+  return Math.min(...f.map((q) => q.w));
 }
 
 function inside(p, ring) {
