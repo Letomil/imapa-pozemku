@@ -1,6 +1,7 @@
 // Karta rastliny a objektu (spodný panel).
 import { STATUS } from "./config.js";
 import { REF_KIND } from "./measure.js";
+import { createLayer } from "./back.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 export const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -9,7 +10,11 @@ export const num = (n) => (n == null ? "?" : n.toLocaleString("sk"));
 export const fmtDate = (d) => d ? d.split("-").reverse().map(Number).join(". ") : "";
 
 export function createSheet(el, store, onClose, { onMeasure } = {}) {
-  const close = () => { el.hidden = true; el.innerHTML = ""; onClose(); };
+  let before = null; // obsah formulára pri otvorení, podľa neho sa pozná neuložená zmena
+  const content = () => { const f = $("form", el); return f && new URLSearchParams(new FormData(f)).toString(); };
+  const layer = createLayer(() => { el.hidden = true; el.innerHTML = ""; onClose(); }, { dirty: () => content() !== before, ask: "Zahodiť neuložené zmeny v karte?" });
+  const { close, tryClose } = layer;
+  function show() { el.hidden = false; before = content(); $(".x", el).onclick = tryClose; layer.open(); }
 
   function showPlant(id) {
     const p = store.get("plants", id);
@@ -37,10 +42,9 @@ export function createSheet(el, store, onClose, { onMeasure } = {}) {
         </p>
         <div class="buttons"><button type="button" class="measure">📏 Zamerať polohu</button><span></span><button type="button" class="cancel">Zrušiť</button><button type="submit" class="primary">Uložiť</button></div>
       </form>`;
-    el.hidden = false;
-    $(".x", el).onclick = close;
+    show();
     $(".cancel", el).onclick = close;
-    $(".measure", el).onclick = () => { close(); onMeasure?.(id); };
+    $(".measure", el).onclick = () => { if (tryClose()) onMeasure?.(id); };
     $("form", el).onsubmit = (e) => {
       e.preventDefault();
       const f = new FormData(e.target);
@@ -67,8 +71,7 @@ export function createSheet(el, store, onClose, { onMeasure } = {}) {
       <header><h2>${esc(f.name || f.type)}</h2><button class="x" aria-label="Zavrieť">×</button></header>
       <p class="info">Zdroj: ${esc(SOURCE[f.source] || f.source || "?")}${f.accuracy_m ? `, ± ${f.accuracy_m} m` : ""}. Platí od ${fmtDate(f.validFrom)}.
       ${f.note ? `<br>${esc(f.note)}` : ""}<br><small>Úpravy objektov prídu vo fáze 2.</small></p>`;
-    el.hidden = false;
-    $(".x", el).onclick = close;
+    show();
   }
 
   function showRef(id) {
@@ -80,8 +83,7 @@ export function createSheet(el, store, onClose, { onMeasure } = {}) {
         ${m?.result ? `<br>Zameraný ${fmtDate(m.date)}, uhol ${m.result.angleDeg}°${m.result.residual_m != null ? `, kontrola ${num(m.result.residual_m)} m` : ""}.` : ""}
         ${r.note ? `<br>${esc(r.note)}` : ""}<br><small>Upravil ${esc(r.updatedBy)}, ${new Date(r.updatedAt).toLocaleString("sk")}</small></p>
       ${r.kind === "roh_domu" ? "" : `<div class="buttons"><button type="button" class="void">Zrušiť bod</button></div>`}`;
-    el.hidden = false;
-    $(".x", el).onclick = close;
+    show();
     const v = $(".void", el);
     if (v) v.onclick = () => {
       if (!confirm(`Zrušiť referenčný bod ${r.label}? Ostane v histórii, z mapy zmizne.`)) return;
@@ -90,5 +92,5 @@ export function createSheet(el, store, onClose, { onMeasure } = {}) {
     };
   }
 
-  return { showPlant, showFeature, showRef, close };
+  return { showPlant, showFeature, showRef, tryClose };
 }

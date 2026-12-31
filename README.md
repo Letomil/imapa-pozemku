@@ -10,7 +10,7 @@ Repozitár obsahuje len kód. Údaje o konkrétnom pozemku (hranice, model domu,
 
 Klik na dom alebo tlačidlo „Dom“ otvorí stránku domu so sledovanými veličinami (elektrina, plyn, soľ a ďalšie, ktoré si používateľ pridá). Pri merači sa zapisuje stav a spotreba sa dopočíta, pri dávke pridané množstvo.
 
-Klik na záhradku (objekt typu `zahon`) alebo tlačidlo „Záhradka“ otvorí jej plán. Ťuknutím alebo ťahaním sa vyberú políčka a rastliny, jedným zápisom sa dá zasadiť, zozbierať, okopať či pridať poznámka pre celý výber. Zápis ide k zvolenému dňu. V 3D pohľade sa rastliny kreslia podľa zápisov aj s odhadom rastu. Plodiny si pridáva používateľ, sú v dátach, nie v kóde.
+Klik na záhradku alebo fóliovník (objekty typu `zahon` a `foliovnik`) otvorí ich plán, tlačidlo „Záhradka“ pri viacerých plánoch ponúkne výber. Ťuknutím alebo ťahaním sa vyberú políčka a rastliny, jedným zápisom sa dá zasadiť, zozbierať, okopať či pridať poznámka pre celý výber. Zápis ide k zvolenému dňu. V 3D pohľade sa rastliny kreslia podľa zápisov aj s odhadom rastu. Plodiny si pridáva používateľ, sú v dátach, nie v kóde.
 
 Skúška bez Disku: `node tools/serve.mjs` a otvoriť `http://localhost:8080/?demo`, číta z lokálneho `data/` a ukladá do prehliadača.
 

@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
+import { BED_TYPES } from "../app/beds-data.js";
 
 const schemaDir = new URL("../schema/", import.meta.url);
 const load = (u) => JSON.parse(fs.readFileSync(u));
@@ -42,8 +43,8 @@ for (const f of bedFiles) {
     for (const id of e.plantIds || []) if (p.get(id)?.bedId !== e.bedId) missing.push(`event ${e.id} → plantIds ${id}`);
   }
   if (gardenFile) {
-    const areas = new Set(load(gardenFile).features.filter((r) => r.type === "zahon").map((r) => r.id));
-    for (const r of beds) if (!areas.has(r.id)) missing.push(`bed ${r.id} → objekt zahon v garden.json`);
+    const areas = new Set(load(gardenFile).features.filter((r) => r.type in BED_TYPES).map((r) => r.id));
+    for (const r of beds) if (!areas.has(r.id)) missing.push(`bed ${r.id} → záhradka alebo fóliovník v garden.json`);
   }
 }
 if (gardenFile) {

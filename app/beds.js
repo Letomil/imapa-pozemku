@@ -1,16 +1,17 @@
 // Stránka záhradky: plán s políčkami, zvolený deň, spoločné zápisy, karta rastliny, denník a nastavenie.
 import { esc, num, fmtDate } from "./ui.js";
 import { parseNum } from "./home-calc.js";
-import { EVENTS, REASONS, SHAPES, LIVES, FRUIT_COLORS, CELL_SIZES, DEFAULT_CELL } from "./beds-data.js";
+import { EVENTS, REASONS, SHAPES, LIVES, FRUIT_COLORS, CELL_SIZES, DEFAULT_CELL, BED_TYPES } from "./beds-data.js";
 import { defaultFrame, outline, makeGrid, mergeAreas, bedModel, aliveOn, sameKind, touches, placeHistory, journal, growth, ripeOn, toDay } from "./beds-calc.js";
 import { createDayBar, today, distance } from "./day.js";
 import { createPlan } from "./bed-plan.js";
+import { createLayer, goTo, goToMap } from "./back.js";
 
 const PLANT_ONLY = ["zber", "vyska", "koniec"]; // zápisy, ktoré nemajú zmysel pre prázdne políčko
 const cm = (m) => String(Math.round(m * 100));
 const cropText = (c, variety) => `${c.icon ? `${esc(c.icon)} ` : ""}${esc(c.name)}${variety ? ` ${esc(variety)}` : ""}`;
 
-export const bedFeatures = (garden) => garden.features.filter((f) => f.type === "zahon" && !f.voided && !f.validTo);
+export const bedFeatures = (garden) => garden.features.filter((f) => f.type in BED_TYPES && !f.voided && !f.validTo);
 // Osi a nastavenie záhradky. Kým v nej nie je zápis, odvodia sa z obrysu.
 export const bedFrame = (feature, data) => data.beds.find((b) => b.id === feature.id) || { ...defaultFrame(feature.geometry), cell_m: DEFAULT_CELL };
 
@@ -28,27 +29,33 @@ export function createBeds(el, { store, mapStore, day, mapUp, on3d }) {
   })());
 
   store.addEventListener("change", () => { if (!el.hidden && plan) refresh(); });
-  mapStore.addEventListener("change", () => { if (!el.hidden && plan) { $("h1").textContent = title(); refresh(); } });
+  mapStore.addEventListener("change", () => { if (!el.hidden && plan && feature()) { $("h1").textContent = title(); renderTabs(); refresh(); } });
   day.addEventListener("change", () => { if (!el.hidden && plan) { saved = null; refresh(); } });
 
   // id: záhradka; null: zoznam, alebo rovno jediná záhradka
   function toggle(on, id = null) {
-    if (!on) { if (!el.hidden) { el.hidden = true; hidePanel(); teardown(); } return; }
+    if (!on) { if (!el.hidden) { el.hidden = true; closePanel(); teardown(); } return; }
     const list = bedFeatures(mapStore.garden), next = list.some((f) => f.id === id) ? id : list.length === 1 ? list[0].id : null;
     if (!el.hidden && next === bedId) return;
+    if (el.hidden) day.set(today()); // vždy sa otvorí na dnešku, aby sa nezapisovalo k zabudnutému dátumu
     el.hidden = false;
     bedId = next;
     selected.clear();
     saved = null;
-    day.set(today()); // vždy sa otvorí na dnešku, aby sa nezapisovalo k zabudnutému dátumu
     build();
     if (store.garden) store.refresh(); else load();
   }
 
   let dayBar = null;
   function teardown() { dayBar?.remove(); dayBar = null; plan = null; bedId = null; }
-  const title = () => feature()?.name || "Záhradka";
-  const leave = () => { location.hash = ""; };
+  const nameOf = (f) => f.name || BED_TYPES[f.type].name, title = () => nameOf(feature());
+  // Pri viacerých plánoch sa medzi nimi prepína hore. Prepnutie nepribudne v histórii, späť ide rovno preč.
+  function renderTabs() {
+    const list = bedFeatures(mapStore.garden), box = $(".tabs");
+    box.hidden = list.length < 2;
+    box.innerHTML = list.map((f) => `<button type="button" data-id="${f.id}"${f.id === bedId ? ' class="on" aria-current="page"' : ""}>${BED_TYPES[f.type].icon} ${esc(nameOf(f))}</button>`).join("");
+    all("button", box).forEach((b) => (b.onclick = () => goTo(`zahradka/${b.dataset.id}`, { replace: true })));
+  }
 
   function build() {
     dayBar?.remove();
@@ -58,18 +65,20 @@ export function createBeds(el, { store, mapStore, day, mapUp, on3d }) {
     if (!store.garden || !bedId) {
       const list = bedFeatures(mapStore.garden);
       el.innerHTML = head("Záhradky") + "<br>" + (failed ? `<p class="hint">Záhradka sa nenačítala: ${esc(failed)}</p><button type="button" class="primary retry">Skúsiť znova</button>`
-        : !store.garden ? `<p class="hint">Načítavam…</p>` : `<div class="list">${list.map((f) => `<button type="button" data-id="${f.id}">🌱 ${esc(f.name || "Záhradka")}</button>`).join("") || `<p class="hint">Na mape zatiaľ nie je žiadna záhradka.</p>`}</div>`);
-      $(".back").onclick = leave;
+        : !store.garden ? `<p class="hint">Načítavam…</p>` : `<div class="list">${list.map((f) => `<button type="button" data-id="${f.id}">${BED_TYPES[f.type].icon} ${esc(nameOf(f))}</button>`).join("") || `<p class="hint">Na mape zatiaľ nie je žiadna záhradka.</p>`}</div>`);
+      $(".back").onclick = goToMap;
       if (failed) $(".retry").onclick = load;
-      all("[data-id]").forEach((b) => (b.onclick = () => (location.hash = `zahradka/${b.dataset.id}`)));
+      all("[data-id]").forEach((b) => (b.onclick = () => goTo(`zahradka/${b.dataset.id}`)));
       return;
     }
     el.innerHTML = `${head(title(), `<button type="button" class="gear" aria-label="Nastavenie záhradky">⚙️</button>`)}
+      <nav class="tabs" aria-label="Plány"></nav>
       <div class="day"></div>
       <div class="plan"><canvas aria-label="Plán záhradky, ťuknutím vyberieš políčko"></canvas><div class="zoom"><button type="button" class="in" aria-label="Priblížiť">＋</button><button type="button" class="out" aria-label="Oddialiť">－</button></div></div>
       <div class="dock"><div class="info" role="status"></div><div class="chips"></div><div class="actions"></div></div>
       <div class="back-drop" hidden></div><section class="panel" role="dialog" aria-modal="true" hidden></section>`;
-    $(".back").onclick = leave;
+    $(".back").onclick = goToMap;
+    renderTabs();
     $(".gear").onclick = showSettings;
     $(".back-drop").onclick = closePanel;
     dayBar = createDayBar($(".day"), day, { note: "zápis pôjde k tomuto dátumu" });
@@ -81,7 +90,7 @@ export function createBeds(el, { store, mapStore, day, mapUp, on3d }) {
 
   function refresh() {
     const f = feature();
-    if (!f) { leave(); return; }
+    if (!f) { goToMap(); return; }
     const frame = bedFrame(f, store.garden), key = JSON.stringify([f.geometry, frame.origin, frame.rotationDeg, frame.cell_m]);
     if (key !== gridKey) { gridKey = key; rings = outline(f.geometry, frame); grid = makeGrid(rings, frame.cell_m); }
     model = bedModel(store.garden, bedId);
@@ -146,15 +155,11 @@ export function createBeds(el, { store, mapStore, day, mapUp, on3d }) {
   }
 
   // ---------- Panel ----------
-  // Tlačidlo Späť v telefóne zatvorí najprv panel.
-  const panelOpen = () => !!$(".panel") && !$(".panel").hidden;
-  function hidePanel() { if ($(".panel")) { $(".panel").hidden = $(".back-drop").hidden = true; $(".panel").innerHTML = ""; } }
-  function closePanel() { if (!panelOpen()) return; hidePanel(); if (history.state?.panel) history.back(); }
-  window.addEventListener("popstate", () => { if (panelOpen()) hidePanel(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && panelOpen()) closePanel(); });
+  const layer = createLayer(() => { if ($(".panel")) { $(".panel").hidden = $(".back-drop").hidden = true; $(".panel").innerHTML = ""; } }), closePanel = layer.close;
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePanel(); });
 
   function panel(heading, html, { back } = {}) {
-    if (!panelOpen() && !history.state?.panel) history.pushState({ panel: true }, "");
+    layer.open();
     const box = $(".panel");
     box.innerHTML = `<header>${back ? `<button type="button" class="pback" aria-label="Späť">←</button>` : ""}<h2>${heading}</h2><button type="button" class="x" aria-label="Zavrieť">×</button></header>${html}`;
     box.hidden = $(".back-drop").hidden = false;
@@ -367,7 +372,7 @@ export function createBeds(el, { store, mapStore, day, mapUp, on3d }) {
   // ---------- Nastavenie a plodiny ----------
   function showSettings() {
     const frame = bedFrame(feature(), store.garden);
-    const box = panel("⚙️ Nastavenie", `<form novalidate><label>Názov záhradky <span class="inline"><input name="name" autocomplete="off" value="${esc(title())}"><button type="submit" class="primary">Uložiť</button></span></label></form>
+    const box = panel("⚙️ Nastavenie", `<form novalidate><label>Názov <span class="inline"><input name="name" autocomplete="off" value="${esc(title())}"><button type="submit" class="primary">Uložiť</button></span></label></form>
       <h3>Veľkosť políčka</h3><div class="sizes">${CELL_SIZES.map((s) => { const g = makeGrid(rings, s); return `<button type="button" data-s="${s}"${s === frame.cell_m ? ' class="on"' : ""}>${cm(s)} cm<small>${g.cells.length} políčok</small></button>`; }).join("")}</div>
       <p class="hint">Rastliny a staré zápisy ostanú na svojom mieste, mení sa len mriežka na ťukanie.</p>
       <h3>Plodiny</h3><div class="menu crop-list">${cropsByUse().map((c) => `<button type="button" data-c="${c.id}">${cropText(c)}</button>`).join("")}<button type="button" class="newcrop">＋ Pridať plodinu</button></div>`);

@@ -11,8 +11,9 @@ import { terrainZ } from "./survey.js";
 import { createHome } from "./home.js";
 import { emptyHome } from "./home-data.js";
 import { createBeds, bedFeatures } from "./beds.js";
-import { emptyBeds, BED_COLS } from "./beds-data.js";
+import { emptyBeds, BED_COLS, BED_TYPES } from "./beds-data.js";
 import { Day } from "./day.js";
+import { createLayer, closeLayers, goTo, unsaved } from "./back.js";
 import { toLngLat } from "./geo.js";
 import { STATUS, CONFIG } from "./config.js";
 
@@ -31,8 +32,7 @@ let zAt = null;
 // Zameranie: nový strom, nový referenčný bod alebo nová poloha existujúceho stromu.
 function measure(what, plantId) {
   if (!store.garden || mapView.map._editing) return;
-  sheet.close();
-  menu.hidden = true;
+  if (!closeLayers()) return;
   startMeasure({ map: mapView.map, store, zAt, onDone: ({ what, id }) => {
     if (what === "plant") { mapView.select(id); sheet.showPlant(id); }
   } }, { what, plantId });
@@ -63,13 +63,12 @@ $("#status").onclick = async () => {
 
 // Stránka domu má vlastnú adresu #dom, aby ju zatvorilo aj tlačidlo Späť v telefóne.
 const home = createHome($("#home"), homeStore);
-const showHome = () => { if (location.hash !== "#dom") location.hash = "dom"; };
-// Záhradka má adresu #zahradka/<id>, bez id sa otvorí jediná záhradka alebo zoznam.
+const showHome = () => goTo("dom");
+// Záhradka aj fóliovník majú adresu #zahradka/<id>, bez id sa otvorí jediný plán alebo zoznam.
 const day = new Day(), beds = createBeds($("#beds"), { store: bedStore, mapStore: store, day, mapUp: () => mapView.homeBearing, on3d: showBed3d });
-const showBed = (id) => { location.hash = `zahradka${id ? `/${id}` : ""}`; };
+const showBed = (id) => goTo(`zahradka${id ? `/${id}` : ""}`);
 const route = () => {
   const [page, id] = location.hash.slice(1).split("/"), on = !!store.garden && ["dom", "zahradka"].includes(page);
-  if (on) { sheet.close(); menu.hidden = true; }
   home.toggle(on && page === "dom");
   beds.toggle(on && page === "zahradka", id);
 };
@@ -78,12 +77,12 @@ $("#beds-open").onclick = () => showBed();
 window.addEventListener("hashchange", route);
 
 mapView.onPick((hit) => {
-  if (!hit) { sheet.close(); return; }
+  if (!sheet.tryClose() || !hit) return;
   mapView.select(hit.kind === "plant" ? hit.id : null);
-  if (hit.kind === "house") { sheet.close(); showHome(); }
+  if (hit.kind === "house") showHome();
   else if (hit.kind === "plant") sheet.showPlant(hit.id);
   else if (hit.kind === "ref") sheet.showRef(hit.id);
-  else if (store.get("features", hit.id).type === "zahon") { sheet.close(); showBed(hit.id); }
+  else if (store.get("features", hit.id).type in BED_TYPES) showBed(hit.id);
   else sheet.showFeature(hit.id);
 });
 
@@ -109,34 +108,34 @@ async function showBed3d(id) {
 
 // Menu vrstiev: podklad, hranice KN, úprava hranice pozemku.
 let parcels = null, terrain = null, footprint = null;
-const menu = $("#layers");
+const menu = $("#layers"), menuLayer = createLayer(() => { menu.hidden = true; });
+const showMenu = () => { menu.hidden = false; menuLayer.open(); };
 function openMenu() {
   menu.innerHTML = `<h3>Podklad</h3>${Object.entries(CONFIG.bases).map(([id, b]) =>
     `<label><input type="radio" name="base" value="${id}"${mapView.base === id ? " checked" : ""}> ${b.name}</label>`).join("")}
     <h3>Zobraziť</h3><label><input type="checkbox" name="kn"${mapView.kn ? " checked" : ""}> Hranice z katastra (žltá)</label>
     <label><input type="checkbox" name="d3"${want3d ? " checked" : ""}${terrain ? "" : " disabled"}> 3D pohľad (skúška)</label>
     <button type="button" class="edit">Upraviť hranicu pozemku</button>`;
-  menu.hidden = false;
+  showMenu();
   menu.querySelectorAll("[name=base]").forEach((r) => (r.onchange = () => mapView.setBase(r.value)));
   menu.querySelector("[name=kn]").onchange = (e) => mapView.setKn(e.target.checked);
   menu.querySelector("[name=d3]").onchange = (e) => set3d(e.target.checked);
-  menu.querySelector(".edit").onclick = () => { menu.hidden = true; startBoundaryEdit(); };
+  menu.querySelector(".edit").onclick = startBoundaryEdit;
 }
-mapView.map.addControl(new ButtonControl("◧", "Vrstvy a podklad", () => (menu.hidden ? openMenu() : (menu.hidden = true))), "top-right");
+mapView.map.addControl(new ButtonControl("◧", "Vrstvy a podklad", () => (menu.hidden ? openMenu() : menuLayer.close())), "top-right");
 function openAdd() {
   menu.innerHTML = `<h3>Pridať a zamerať</h3>
     <button type="button" data-what="plant">🌳 Nový strom</button>
     <button type="button" data-what="ref">📍 Nový referenčný bod</button>
     <p class="hint">Polohu existujúceho stromu zameriaš z jeho karty. Referenčné body (stĺpiky, kolíky) sú fialové.</p>`;
-  menu.hidden = false;
+  showMenu();
   menu.querySelectorAll("[data-what]").forEach((b) => (b.onclick = () => measure(b.dataset.what)));
 }
-mapView.map.addControl(new ButtonControl("＋", "Pridať a zamerať", () => (menu.hidden ? openAdd() : (menu.hidden = true))), "top-right");
-mapView.map.on("click", () => (menu.hidden = true));
+mapView.map.addControl(new ButtonControl("＋", "Pridať a zamerať", () => (menu.hidden ? openAdd() : menuLayer.close())), "top-right");
+mapView.map.on("click", menuLayer.close);
 
 function startBoundaryEdit() {
-  if (!store.garden || !parcels) return;
-  sheet.close();
+  if (!store.garden || !parcels || !closeLayers()) return;
   const plot = store.garden.features.find((f) => f.type === "plot" && !f.voided && !f.validTo);
   const ring = plot ? plot.geometry.coordinates[0].slice(0, -1) : knOutline(parcels);
   editBoundary(mapView.map, ring, {
@@ -182,4 +181,4 @@ else $("#login").onclick = async () => {
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden) stores.forEach((s) => s.garden && s.refresh()); });
 window.addEventListener("online", saveAll);
-window.addEventListener("beforeunload", (e) => { if (stores.some((s) => s.pendingCount())) e.preventDefault(); });
+window.addEventListener("beforeunload", (e) => { if (unsaved() || stores.some((s) => s.pendingCount())) e.preventDefault(); });

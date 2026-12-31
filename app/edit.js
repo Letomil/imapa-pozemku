@@ -1,5 +1,6 @@
 // Úprava hranice pozemku: ťahanie bodov, pridanie bodu cez „+“ v strede strany, zmazanie vybraného bodu.
 import { toLngLat, toSJTSK } from "./geo.js";
+import { createLayer } from "./back.js";
 
 // Spojí parcely KN (S-JTSK) do jedného obrysu a vyhodí body bližšie ako 0,3 m. polygonClipping je globálny (UMD).
 export function knOutline(fc) {
@@ -15,9 +16,9 @@ export function knOutline(fc) {
 const el = (cls, html = "") => { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; return d; };
 
 // ring: body v S-JTSK bez zopakovaného prvého bodu. onSave dostane Polygon v S-JTSK.
-export function editBoundary(map, ring, { onSave, onCancel }) {
+export function editBoundary(map, ring, { onSave }) {
   let pts = ring.map(toLngLat);
-  let sel = null, markers = [];
+  let sel = null, markers = [], changed = false;
   map._editing = true;
   map.setLayoutProperty("plot-line", "visibility", "none");
   map.addSource("edit", { type: "geojson", data: shape() });
@@ -38,7 +39,7 @@ export function editBoundary(map, ring, { onSave, onCancel }) {
     pts.forEach((p, i) => {
       const d = el(`vtx${i === sel ? " sel" : ""}`);
       const m = new maplibregl.Marker({ element: d, draggable: true }).setLngLat(p).addTo(map);
-      m.on("drag", () => { const ll = m.getLngLat(); pts[i] = [ll.lng, ll.lat]; redraw(); });
+      m.on("drag", () => { changed = true; const ll = m.getLngLat(); pts[i] = [ll.lng, ll.lat]; redraw(); });
       m.on("dragend", () => { sel = i; render(); });
       d.addEventListener("click", (e) => { e.stopPropagation(); sel = i; render(); });
       markers.push(m);
@@ -47,13 +48,13 @@ export function editBoundary(map, ring, { onSave, onCancel }) {
       const q = pts[(i + 1) % pts.length];
       const d = el("mid", "+");
       const m = new maplibregl.Marker({ element: d }).setLngLat([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]).addTo(map);
-      d.addEventListener("click", (e) => { e.stopPropagation(); pts.splice(i + 1, 0, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); sel = i + 1; redraw(); render(); });
+      d.addEventListener("click", (e) => { e.stopPropagation(); pts.splice(i + 1, 0, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); sel = i + 1; changed = true; redraw(); render(); });
       markers.push(m);
     });
     bar.querySelector(".del").disabled = sel === null || pts.length <= 3;
   }
 
-  function finish() {
+  const layer = createLayer(() => {
     markers.forEach((m) => m.remove());
     bar.remove();
     map.removeLayer("edit-line");
@@ -61,13 +62,14 @@ export function editBoundary(map, ring, { onSave, onCancel }) {
     map.removeSource("edit");
     map.setLayoutProperty("plot-line", "visibility", "visible");
     map._editing = false;
-  }
+  }, { dirty: () => changed, ask: "Zahodiť úpravu hranice?" });
+  layer.open();
 
-  bar.querySelector(".del").onclick = () => { pts.splice(sel, 1); sel = null; redraw(); render(); };
-  bar.querySelector(".cancel").onclick = () => { finish(); onCancel?.(); };
+  bar.querySelector(".del").onclick = () => { pts.splice(sel, 1); sel = null; changed = true; redraw(); render(); };
+  bar.querySelector(".cancel").onclick = layer.close;
   bar.querySelector(".save").onclick = () => {
     const r = pts.map((p) => toSJTSK(p).map((v) => Math.round(v * 100) / 100));
-    finish();
+    layer.close();
     onSave({ type: "Polygon", coordinates: [[...r, r[0]]] });
   };
   render();

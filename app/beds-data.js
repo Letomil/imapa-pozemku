@@ -1,5 +1,11 @@
 // Záhradky: prázdny súbor, druhy zápisov a tvary rastlín. Zoznam plodín je v dátach (zahradky.json), kód pozná len tvary.
 export const emptyBeds = () => ({ schemaVersion: 1, beds: [], crops: [], plantings: [], events: [] });
+// Objekty mapy, ktoré majú plán s políčkami. part: kategória ich častí v modeli domu.
+const svg = (d) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+export const BED_TYPES = {
+  zahon: { name: "Záhradka", icon: "🌱", part: "zahradka" },
+  foliovnik: { name: "Fóliovník", icon: svg("M3 20.5V12a9 9 0 0 1 18 0v8.5M1.5 20.5h21M3 12.5h18M9 20.5V3.6M15 20.5V3.6"), part: "foliovnik" },
+};
 export const BED_COLS = ["beds", "crops", "plantings", "events"];
 
 export const EVENTS = {
