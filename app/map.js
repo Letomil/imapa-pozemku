@@ -24,7 +24,8 @@ export function createMap(container) {
   });
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
   map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true }), "top-right");
-  map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+  const scale = new maplibregl.ScaleControl({ unit: "metric" });
+  map.addControl(scale, "bottom-left");
 
   const ready = new Promise((res) => map.on("load", res));
   ready.then(() => {
@@ -90,7 +91,7 @@ export function createMap(container) {
   let view = null;
   map.addControl(new ButtonControl("⌂", "Celý pozemok", () => view && map.easeTo(view)), "top-right");
   return {
-    map, ready, setBase, setKn,
+    map, ready, setBase, setKn, scale,
     get base() { return localStorage.getItem("base"); },
     get homeBearing() { return view?.bearing || 0; }, // čo je hore pri pohľade na celý pozemok
     get kn() { return localStorage.getItem("kn") !== "0"; },

@@ -59,13 +59,17 @@ export function treeModel(p, species) {
   return tree;
 }
 
-// Hrboľatá guľa so spoločnými vrcholmi: 162 namiesto 960, na telefóne je to hlavná úspora. Plôšky tieňuje flatShading.
-function blobGeometry() {
-  const src = new THREE.IcosahedronGeometry(1, 3).attributes.position, pos = [], index = [], seen = new Map();
+// Podrobnosť guľôčok podľa ich polomeru na obrazovke (px bodov displeja a viac): delenie dvadsaťstenu a zväčšenie,
+// ktoré vyrovná, že guľa z menej plôšok je o kúsok menšia. Trojuholníkov je 320, 180 a 80.
+const DETAIL = [{ px: 40, split: 3, grow: 1 }, { px: 20, split: 2, grow: 1.015 }, { px: 0, split: 1, grow: 1.05 }], HIDDEN = -1;
+
+// Hrboľatá guľa so spoločnými vrcholmi: 162 namiesto 960, na telefóne je to veľká úspora. Plôšky tieňuje flatShading.
+function blobGeometry({ split, grow }) {
+  const src = new THREE.IcosahedronGeometry(1, split).attributes.position, pos = [], index = [], seen = new Map();
   for (let i = 0; i < src.count; i++) {
     const x = src.getX(i), y = src.getY(i), z = src.getZ(i), key = [x, y, z].map((v) => Math.round(v * 1e4)).join();
     if (!seen.has(key)) {
-      const n = 1 + 0.06 * Math.sin(x * 7 + 1) * Math.sin(y * 6) + 0.05 * Math.sin(z * 8 + y * 3);
+      const n = grow * (1 + 0.06 * Math.sin(x * 7 + 1) * Math.sin(y * 6) + 0.05 * Math.sin(z * 8 + y * 3));
       seen.set(key, pos.length / 3);
       pos.push(x * n, y * n, z * n);
     }
@@ -85,8 +89,8 @@ export function createTreeLayer(id, origin, zAt) {
   sky.position.set(0, 0, 1);
   sun.position.set(...SUN);
   scene.add(sky, sun);
-  const blob = blobGeometry(), leaf = new THREE.MeshLambertMaterial({ flatShading: true }), bark = new THREE.MeshLambertMaterial({ color: "#6b5443" });
-  let meshes = [], renderer = null, map = null;
+  const spheres = DETAIL.map(blobGeometry), leaf = new THREE.MeshLambertMaterial({ flatShading: true }), bark = new THREE.MeshLambertMaterial({ color: "#6b5443" });
+  let meshes = [], crowns = [], sorted = [], renderer = null, map = null;
 
   // Miestne metre → Mercator (0..1). Na malom území stačí lineárny prevod.
   const merc = (dx, dy) => maplibregl.MercatorCoordinate.fromLngLat(toLngLat([origin[0] + dx, origin[1] + dy]));
@@ -94,16 +98,28 @@ export function createTreeLayer(id, origin, zAt) {
 
   function setTrees(trees) {
     for (const m of meshes) { scene.remove(m); m.dispose(); m.userData.own?.dispose(); }
-    const blobs = trees.flatMap((t) => t.blobs.map((b) => ({ t, b }))), limbs = trees.flatMap((t) => t.limbs.map((l) => ({ t, l })));
-    const crowns = new THREE.InstancedMesh(blob, leaf, blobs.length), wood = new THREE.BufferGeometry();
+    const count = trees.reduce((n, t) => n + t.blobs.length, 0), limbs = trees.flatMap((t) => t.limbs.map((l) => ({ t, l })));
+    const wood = new THREE.BufferGeometry();
     const at = new THREE.Object3D(), color = new THREE.Color(), ground = new Map(trees.map((t) => [t, zAt(t.x, t.y)]));
-    blobs.forEach(({ t, b }, i) => {
-      at.position.set(t.x - origin[0] + b.x, t.y - origin[1] + b.y, ground.get(t) + b.z);
-      at.rotation.set(0, 0, b.turn);
-      at.scale.set(b.r, b.r, b.rz);
-      at.updateMatrix();
-      crowns.setMatrixAt(i, at.matrix);
-      crowns.setColorAt(i, color.set(t.color).multiplyScalar(b.light));
+    crowns = spheres.map((g) => {
+      const mesh = new THREE.InstancedMesh(g, leaf, count);
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
+      mesh.count = 0;
+      return mesh;
+    });
+    // Guľôčky každého stromu sa pripravia raz, do sietí podľa podrobnosti ich rozdelí sortCrowns().
+    sorted = trees.filter((t) => t.blobs.length).map((t) => {
+      const n = t.blobs.length, matrix = new Float32Array(n * 16), tint = new Float32Array(n * 3), z = ground.get(t);
+      t.blobs.forEach((b, i) => {
+        at.position.set(t.x - origin[0] + b.x, t.y - origin[1] + b.y, z + b.z);
+        at.rotation.set(0, 0, b.turn);
+        at.scale.set(b.r, b.r, b.rz);
+        at.updateMatrix();
+        at.matrix.toArray(matrix, i * 16);
+        color.set(t.color).multiplyScalar(b.light).toArray(tint, i * 3);
+      });
+      return { n, matrix, tint, level: null, blob: Math.max(...t.blobs.map((b) => Math.max(b.r, b.rz))),
+        center: new THREE.Vector3(t.x - origin[0], t.y - origin[1], z + t.h / 2), radius: Math.hypot(t.r, t.h / 2) };
     });
     // kmene a konáre: šesťboké zrezané kužele v jednej sieti
     const pos = [], up = new THREE.Vector3(0, 0, 1);
@@ -119,9 +135,36 @@ export function createTreeLayer(id, origin, zAt) {
     const trunks = new THREE.Mesh(wood, bark);
     trunks.dispose = () => {};
     trunks.userData.own = wood;
-    meshes = [crowns, trunks];
+    meshes = [...crowns, trunks];
     for (const m of meshes) { m.frustumCulled = false; scene.add(m); }
     map?.triggerRepaint();
+  }
+
+  // Pred snímkou: strom mimo obrazu sa nekreslí, vzdialený má jednoduchšie guľôčky. Siete sa prepíšu, len keď sa niečo zmenilo.
+  // Hranice majú rezervu, aby strom na rozhraní nepreskakoval tam a späť.
+  const frustum = new THREE.Frustum(), ball = new THREE.Sphere();
+  function sortCrowns(height) {
+    const e = camera.projectionMatrix.elements, t = map.transform, perM = (t.cameraToCenterDistance * t._pixelPerMeter * height) / t.height;
+    let changed = false;
+    frustum.setFromProjectionMatrix(camera.projectionMatrix);
+    for (const s of sorted) {
+      const { x, y, z } = s.center, far = e[3] * x + e[7] * y + e[11] * z + e[15], px = far > 0 ? (perM * s.blob) / far : Infinity;
+      ball.center.copy(s.center);
+      ball.radius = s.radius * (s.level === HIDDEN ? 1.2 : 1.6);
+      let level = HIDDEN;
+      if (frustum.intersectsSphere(ball)) {
+        level = DETAIL.findIndex((d) => px >= d.px);
+        if (s.level >= 0 && level > s.level && px > DETAIL[level - 1].px * 0.85) level--;
+      }
+      if (level !== s.level) { s.level = level; changed = true; }
+    }
+    if (!changed) return;
+    crowns.forEach(({ instanceMatrix, instanceColor }, level) => {
+      let n = 0;
+      for (const s of sorted) if (s.level === level) { instanceMatrix.array.set(s.matrix, n * 16); instanceColor.array.set(s.tint, n * 3); n += s.n; }
+      crowns[level].count = n;
+      for (const a of [instanceMatrix, instanceColor]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
+    });
   }
 
   return {
@@ -142,6 +185,7 @@ export function createTreeLayer(id, origin, zAt) {
         const local = new THREE.Matrix4().set((ex.x - o.x) * k, (ey.x - o.x) * k, 0, o.x * w, (ex.y - o.y) * k, (ey.y - o.y) * k, 0, o.y * w, 0, 0, 1, 0, 0, 0, 0, 1);
         camera.projectionMatrix.fromArray(mvp).multiply(local);
         camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+        sortCrowns(gl.drawingBufferHeight);
         renderer.resetState();
         renderer.setViewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
         renderer.render(scene, camera);

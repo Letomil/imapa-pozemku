@@ -8,6 +8,7 @@ import { createPlants } from "./plants3d.js";
 import { bedFeatures, bedFrame } from "./beds.js";
 import { bedModel, outline, toMap, insideRing, toDay, toIso } from "./beds-calc.js";
 import { createDayBar } from "./day.js";
+import { tuneTerrain, calmScale, createSharpness } from "./speed3d.js";
 
 const HOUSE_H = 4; // výška náhradného hranola nad podlahou v m, keď model domu chýba alebo je starý
 const PITCH = 60, MAX_PITCH = 75;
@@ -122,7 +123,7 @@ export function createView3d({ mapView, store, source, terrain, footprint, bedSt
   const houseTop = store.garden.site.house.zFloorBpv + HOUSE_H;
 
   const plants = createPlants(treeLayer);
-  let on = false, trees = [], extra = 0, panel = null;
+  let on = false, trees = [], extra = 0, panel = null, undo = [], sharp = null;
 
   // ---------- Dom ----------
   // faces: rovinné plochy na klikanie, body v S-JTSK a výška od nuly mapy.
@@ -332,9 +333,10 @@ export function createView3d({ mapView, store, source, terrain, footprint, bedSt
       extra = n;
       drawTrees();
       out.textContent = [...lines, `Meriam ${trees.length} stromov…`].join("\n");
-      const r = await spin(ctl.signal);
+      sharp?.reset(); // každé meranie začína s plným rozlíšením
+      const r = await spin(ctl.signal), share = Math.round(100 * (sharp?.lowest ?? 1));
       if (!r) { lines.push("Meranie prerušené."); break; }
-      lines.push(`${trees.length} stromov: priemer ${r.avg}, najpomalšie ${r.low}`);
+      lines.push(`${trees.length} stromov: priemer ${r.avg}, najpomalšie ${r.low}, rozlíšenie ${share < 100 ? `znížené na ${share} %` : "plné"}`);
     }
     canvas.removeEventListener("pointerdown", stop);
     test = null;
@@ -379,7 +381,10 @@ export function createView3d({ mapView, store, source, terrain, footprint, bedSt
     bedStore.addEventListener("change", drawBeds);
     day.addEventListener("change", onDay);
     map._elevationFreeze = false; // ostáva zapnuté po animácii, ktorú prerušilo vypnutie 3D
+    undo.push(calmScale(map, mapView.scale));
     map.setTerrain({ source: "dmr" });
+    undo.push(tuneTerrain(map, "dmr"));
+    sharp = createSharpness(map);
     map.setMaxPitch(MAX_PITCH);
     map.getContainer().style.background = SKY; // nad obzorom je plátno mapy priehľadné
     map.dragRotate._mousePitch.enable(); // na počítači sklon pravým tlačidlom, na telefóne dvoma prstami
@@ -408,6 +413,9 @@ export function createView3d({ mapView, store, source, terrain, footprint, bedSt
     showDayBar(false);
     plants.stop();
     map.stop();
+    sharp?.stop();
+    sharp = null;
+    for (const back of undo.splice(0).reverse()) back();
     map.setTerrain(null);
     for (const id of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
     for (const id of SOURCES) if (map.getSource(id)) map.removeSource(id);
