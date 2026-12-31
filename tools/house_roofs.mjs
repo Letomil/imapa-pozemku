@@ -1,5 +1,5 @@
 // Model domu so skutočným tvarom striech z laserového skenu: niekoľko rovných plôch namiesto siete bodov.
-// Vstupy: data/house_roofs.json (časti domu, múry, strany, ku ktorým strecha klesá, farby, okná, dvere, dlažba, záhradka, schody, úpravy terénu), data/lls_plot_points.json (trieda 6 = budovy),
+// Vstupy: data/house_roofs.json (časti domu, múry, strany, ku ktorým strecha klesá, farby, okná, dvere, dlažba, terasa, záhradka, schody, drevené konštrukcie, fóliovník, úpravy terénu), data/lls_plot_points.json (trieda 6 = budovy),
 //         data/house_step_footprint.geojson (pôdorys zo step_to_gltf.mjs), data/terrain_dmr6.json, data/georef.json, data/site.local.json, ortofoto
 // Výstupy: data/house.glb (3D model pre appku) a data/house_footprint.geojson (pôdorys domu bez dvora, dvor je samostatne)
 // Osi sú miestne osi modelu v metroch: x od ulice dozadu, y k SZ susedovi, výška od podlahy. Použitie: node tools/house_roofs.mjs
@@ -215,7 +215,7 @@ for (const s of sections) {
     for (let i = 0; i + 1 < ring.length; i++) { // čelo strechy na jej vonkajšom okraji, po odkvape žľab
       const a = ring[i], b = ring[i + 1], on = (k, v) => Math.abs(a[k] - v) < 0.002 && Math.abs(b[k] - v) < 0.002;
       const side = on(0, x0) ? "-x" : on(0, x1) ? "+x" : on(1, y0) ? "-y" : on(1, y1) ? "+y" : null;
-      if (side) paint(s, st.gutter && (s.gutters || s.slopes).includes(side) ? st.gutter : darker(s.hex, 0.72), quad(up(a, -THICK), up(b, -THICK), up(b), up(a)));
+      if (side) paint(s, st.gutter && (s.gutters || s.slopes).includes(side) ? st.gutter : st.fascia || darker(s.hex, 0.72), quad(up(a, -THICK), up(b, -THICK), up(b), up(a)));
     }
   }
   // Múry: od zeme po spodok strechy, na štíte zalomené podľa hrebeňa. Súradnice otvorov sú po osi múru.
@@ -231,12 +231,12 @@ for (const s of sections) {
       if (r.u0 < 0 || r.u1 > len || r.z1 > flat) throw new Error(`Otvor mimo múru: ${s.name} ${JSON.stringify(o)} (najvyššie ${flat.toFixed(2)})`);
       return r;
     });
-    const wallStyle = { ...st, ...(s.plinthTopAt?.[WALLS[i]] !== undefined && { plinthTop: s.plinthTopAt[WALLS[i]] }) };
+    const wallStyle = { ...st, ...(s.wallAt?.[WALLS[i]] && { wall: s.wallAt[WALLS[i]] }), ...(s.plinthTopAt?.[WALLS[i]] !== undefined && { plinthTop: s.plinthTopAt[WALLS[i]] }) };
     wallGrid(s, at, len, low, flat, openings, wallStyle);
     for (const o of openings) opening(s, at, o, wallStyle);
     for (let k = 0; k + 1 < cuts.length; k++) { // štít nad vodorovnou časťou
       const p = cuts[k], q = cuts[k + 1];
-      if (q - p > 1e-4) paint(s, st.wall, quad(at(p, flat), at(q, flat), at(q, topAt(q)), at(p, topAt(p))));
+      if (q - p > 1e-4) paint(s, wallStyle.wall, quad(at(p, flat), at(q, flat), at(q, topAt(q)), at(p, topAt(p))));
     }
     for (const o of (s.pipes || []).filter((o) => o.wall === WALLS[i])) { // zvod: hranol pred múrom
       const u = (o.at - a[axis]) * sign, p = u - 0.05, q = u + 0.05, d = -0.1, z = topAt(u);
@@ -251,42 +251,6 @@ for (const s of sections) {
   }
   paint(s, s.hex, roof);
 }
-
-// ---------- Okolie domu ----------
-// Záhradka v betónovom múriku a vonkajšie schody. Nie sú v obryse domu ani v porovnaní so skenom.
-const prism = ([x0, y0, x1, y1], low, top) => [...quad(...box([x0, y0, x1, y1]).map((p) => [...p, top])), ...box([x0, y0, x1, y1]).flatMap((p, i, r) => { const q = r[(i + 1) % 4]; return quad([...p, low], [...q, low], [...q, top], [...p, top]); })];
-const BUILD = {
-  garden(s) {
-    const [x0, y0, x1, y1] = s.rect, t = s.thick, { low, top, soil } = s, c = s.colors;
-    for (const r of [[x0, y0, x0 + t, y1], [x1 - t, y0, x1, y1], [x0 + t, y0, x1 - t, y0 + t], [x0 + t, y1 - t, x1 - t, y1]]) paint(s, c.wall, prism(r, low, top));
-    paint(s, c.soil, quad(...box([x0 + t, y0 + t, x1 - t, y1 - t]).map((p) => [...p, soil])));
-    const n = s.rows.count, step = (y1 - y0 - 2 * t) / n, w = s.rows.width / 2, a = x0 + t + 0.3, b = x1 - t - 0.3, h = soil + s.rows.height;
-    s.soilTop = soil;
-    s.decor = { name: `${s.name} riadky`, category: s.category, isDecor: true, paint: new Map() }; // ozdoba, ktorú appka skryje, keď má záhradka záznam
-    for (let i = 0; i < n; i++) { // riadok: nízky hrebeň so skosenými koncami
-      const y = y0 + t + step * (i + 0.5), [A, B, C, D] = [[a, y - w, soil], [b, y - w, soil], [b, y + w, soil], [a, y + w, soil]], [E, F, G, H] = [[a + w, y - w / 2, h], [b - w, y - w / 2, h], [b - w, y + w / 2, h], [a + w, y + w / 2, h]];
-      paint(s.decor, c.rows[i % c.rows.length], [...quad(E, F, G, H), ...quad(A, B, F, E), ...quad(B, C, G, F), ...quad(C, D, H, G), ...quad(D, A, E, H)]);
-    }
-  },
-  stairs(s) { // stúpajú v smere +x
-    const [x0, y0, x1, y1] = s.rect, run = (x1 - x0) / s.steps, rise = (s.top - s.bottom) / s.steps;
-    for (let i = 0; i < s.steps; i++) {
-      const z = s.bottom + rise * (i + 1), a = x0 + run * i, under = i ? z - rise : s.low, r = box([a, y0, x1, y1]);
-      paint(s, s.colors.top, quad(...box([a, y0, a + run, y1]).map((p) => [...p, z])));
-      paint(s, s.colors.side, r.flatMap((p, k) => { const q = r[(k + 1) % 4]; return quad([...p, under], [...q, under], [...q, z], [...p, z]); }));
-    }
-  },
-};
-const around = (cfg.around || []).map((c) => { const s = { ...c, paint: new Map() }; BUILD[c.type](s); return s; }).flatMap((s) => (s.decor ? [s, s.decor] : [s]));
-
-// ---------- Dlažba ----------
-// Dlaždice vo vnútri obrysu, zoskupené podľa farby. Kreslí sa len v 3D pohľade ako plocha na teréne.
-const paving = (cfg.paving || []).flatMap((p) => {
-  const tones = new Map(), area2 = [box(p.area)], [w, h] = p.tile, put = (hex, r) => tones.set(hex, [...(tones.get(hex) || []), ...pc.intersection([mm(r)], area2)]);
-  const holes = sections.map((s) => [box(s.walls)]);
-  for (let i = 0, x = p.area[0]; x < p.area[2]; i++, x += w) for (let j = 0, y = p.area[1]; y < p.area[3]; j++, y += h) put(p.colors[p.mix ? (i * 7 + j * 5 + ((i * j) % 3)) % p.colors.length : (i + j) % p.colors.length], box([x, y, x + w, y + h]));
-  return [...tones].map(([color, polys]) => ({ name: p.name, color, polys: pc.difference(polys, ...holes) }));
-});
 
 // ---------- Tieň na zemi ----------
 // Každá strešná plocha aj s priestorom pod ňou vrhá tieň: obal jej rohov na zemi a ich priemetov.
@@ -305,16 +269,119 @@ function hull(points) {
 }
 const shadow = pc.union(...sections.flatMap((s) => s.faces.map((f) => [mm(hull([...f.poly, ...f.poly.map(([x, y]) => cast([x, y, zPlane(f.plane, x, y)]))]))])));
 
+// ---------- Okolie domu ----------
+// Terasa, záhradka, schody, drevené konštrukcie a fóliovník. Nie sú v obryse domu ani v porovnaní so skenom.
+// Časť s pass neprekáža klikaniu (klik ide na to, čo je za ňou). Časť s alpha je priesvitná a v GLB je v druhej scéne, ktorú staršia appka nečíta.
+const prism = ([x0, y0, x1, y1], low, top) => [...quad(...box([x0, y0, x1, y1]).map((p) => [...p, top])), ...box([x0, y0, x1, y1]).flatMap((p, i, r) => { const q = r[(i + 1) % 4]; return quad([...p, low], [...q, low], [...q, top], [...p, top]); })];
+const tone = (p, i, j) => p.colors[(p.mix ? Math.imul(i * 31 + j * 17 + 7, 2654435761) >>> 16 : i + j) % p.colors.length]; // mix: rozhádzané farby, vždy rovnako
+const BUILD = {
+  garden(s) {
+    const [x0, y0, x1, y1] = s.rect, t = s.thick, { low, top, soil } = s, c = s.colors;
+    for (const r of [[x0, y0, x0 + t, y1], [x1 - t, y0, x1, y1], [x0 + t, y0, x1 - t, y0 + t], [x0 + t, y1 - t, x1 - t, y1]]) paint(s, c.wall, prism(r, low, top));
+    paint(s, c.soil, quad(...box([x0 + t, y0 + t, x1 - t, y1 - t]).map((p) => [...p, soil])));
+    if (!s.rows) return;
+    const n = s.rows.count, step = (y1 - y0 - 2 * t) / n, w = s.rows.width / 2, a = x0 + t + 0.3, b = s.rows.to ?? x1 - t - 0.3, h = soil + s.rows.height;
+    s.soilTop = soil;
+    s.extra = [{ name: `${s.name} riadky`, category: s.category, isDecor: true, paint: new Map() }]; // ozdoba, ktorú appka skryje, keď má záhradka záznam
+    for (let i = 0; i < n; i++) { // riadok: nízky hrebeň so skosenými koncami
+      const y = y0 + t + step * (i + 0.5), [A, B, C, D] = [[a, y - w, soil], [b, y - w, soil], [b, y + w, soil], [a, y + w, soil]], [E, F, G, H] = [[a + w, y - w / 2, h], [b - w, y - w / 2, h], [b - w, y + w / 2, h], [a + w, y + w / 2, h]];
+      paint(s.extra[0], c.rows[i % c.rows.length], [...quad(E, F, G, H), ...quad(A, B, F, E), ...quad(B, C, G, F), ...quad(C, D, H, G), ...quad(D, A, E, H)]);
+    }
+  },
+  stairs(s) { // stúpajú v smere +x
+    const [x0, y0, x1, y1] = s.rect, run = (x1 - x0) / s.steps, rise = (s.top - s.bottom) / s.steps;
+    for (let i = 0; i < s.steps; i++) {
+      const z = s.bottom + rise * (i + 1), a = x0 + run * i, under = i ? z - rise : s.low, r = box([a, y0, x1, y1]);
+      paint(s, s.colors.top, quad(...box([a, y0, a + run, y1]).map((p) => [...p, z])));
+      paint(s, s.colors.side, r.flatMap((p, k) => { const q = r[(k + 1) % 4]; return quad([...p, under], [...q, under], [...q, z], [...p, z]); }));
+    }
+  },
+  parts(s) { for (const q of s.items) for (const k of Object.keys(ITEM)) if (q[k]) ITEM[k](s, q); },
+  tiles(s) { // vodorovná plocha z dlaždíc, tieň domu je priamo vo farbe
+    const region = pc.difference(pc.union(...s.areas.map((a) => [mm(box(a))])), ...(s.holes || []).map((a) => [mm(box(a))])), [w, h] = s.tile;
+    const [x0, y0, x1, y1] = [0, 1].map((k) => Math.min(...s.areas.map((a) => a[k]))).concat([2, 3].map((k) => Math.max(...s.areas.map((a) => a[k]))));
+    for (let i = 0, x = x0; x < x1 - 1e-6; i++, x += w) for (let j = 0, y = y0; y < y1 - 1e-6; j++, y += h) {
+      const hex = tone(s, i, j), tile = pc.intersection([mm(box([x, y, x + w, y + h]))], region);
+      if (!tile.length) continue;
+      for (const [polys, color] of [[pc.difference(tile, shadow), hex], [pc.intersection(tile, shadow), darker(hex, s.shade)]])
+        for (const p of polys) if (Math.abs(area(p[0])) > 1e-4) paint(s, color, triangulate(p[0]).map((t) => t.map((q) => [...q, s.z])));
+    }
+  },
+  greenhouse(s) { // rezy v smere x, v každom čiara [y, z] od zeme cez oblúk po zem; prvý rez je čelo s dverami
+    const rib = { name: `${s.name} kostra`, category: s.category, pass: true, paint: new Map() }, c = s.colors, S = s.sections, wide = s.rib / 2;
+    s.extra = [rib];
+    S.slice(1).forEach((q, k) => { const p = S[k]; for (let i = 0; i + 1 < p.line.length; i++) paint(s, c.foil, quad([p.x, ...p.line[i]], [p.x, ...p.line[i + 1]], [q.x, ...q.line[i + 1]], [q.x, ...q.line[i]])); });
+    const front = S[0].x, face = S[0].line, d = s.door;
+    paint(s, c.foil, triangulate(mm([...face, face[0]])).map((t) => t.map(([y, z]) => [front, y, z])));
+    for (const { x, line } of S) for (let i = 0; i + 1 < line.length; i++) { // oblúky, o kúsok nad fóliou
+      const [a, b] = [line[i], line[i + 1]], len = Math.hypot(b[0] - a[0], b[1] - a[1]), o = [-(b[1] - a[1]) / len * 0.015, ((b[0] - a[0]) / len) * 0.015], P = (q, e) => [x + e, q[0] + o[0], q[1] + o[1]];
+      paint(rib, c.rib, quad(P(a, -wide), P(a, wide), P(b, wide), P(b, -wide)));
+    }
+    const top = (y) => { for (let i = 0; i + 1 < face.length; i++) { const [a, b] = [face[i], face[i + 1]]; if (b[0] - a[0] > 1e-6 && y >= a[0] && y <= b[0]) return a[1] + ((b[1] - a[1]) * (y - a[0])) / (b[0] - a[0]); } return face[0][1]; };
+    const bar = (y0, z0, y1, z1, hex) => paint(rib, hex, quad([front - 0.02, y1, z0], [front - 0.02, y0, z0], [front - 0.02, y0, z1], [front - 0.02, y1, z1]));
+    const low = face[0][1], [f0, f1] = [face[0][0], face.at(-1)[0]], w = s.mesh.width;
+    for (let y = f0 + s.mesh.step; y < f1 - 0.1; y += s.mesh.step) if (y < d.y[0] || y > d.y[1]) bar(y, low, y + w, top(y), c.rib);
+    for (let z = low + s.mesh.step; z < Math.min(...face.slice(1, -1).map((p) => p[1])); z += s.mesh.step) bar(f0, z, f1, z + w, c.rib);
+    for (const y of [d.y[0], d.y[1] - d.frame]) bar(y, low, y + d.frame, d.top, c.door);
+    bar(d.y[0], d.top - d.frame, d.y[1], d.top, c.door);
+  },
+};
+
+// Hranol od bodu a po bod b: w je šírka do strany, h výška. ends: aj čelá.
+function beam(a, b, w, h, ends = true) {
+  const d = b.map((v, i) => v - a[i]), len = Math.hypot(...d), n = d.map((v) => v / len), upright = Math.abs(n[2]) > 0.999, flat = Math.hypot(n[0], n[1]);
+  const side = upright ? [1, 0, 0] : [n[1] / flat, -n[0] / flat, 0], up = upright ? [0, Math.sign(n[2]), 0] : [side[1] * n[2] - side[2] * n[1], side[2] * n[0] - side[0] * n[2], side[0] * n[1] - side[1] * n[0]];
+  const at = (p, i, k) => p.map((v, m) => v + side[m] * i * (w / 2) + up[m] * k * (h / 2)), ring = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  const out = ring.flatMap(([i, k], m) => { const [p, q] = ring[(m + 1) % 4]; return quad(at(a, i, k), at(a, p, q), at(b, p, q), at(b, i, k)); });
+  if (ends) out.push(...quad(...ring.map((q) => at(b, ...q))), ...quad(...[...ring].reverse().map((q) => at(a, ...q))));
+  const [p, q, r] = out[0], mid = (k) => (a[k] + b[k]) / 2, u = q.map((v, i) => v - p[i]), v = r.map((e, i) => e - p[i]); // plochy majú smerovať von
+  const out0 = (u[1] * v[2] - u[2] * v[1]) * (p[0] - mid(0)) + (u[2] * v[0] - u[0] * v[2]) * (p[1] - mid(1)) + (u[0] * v[1] - u[1] * v[0]) * (p[2] - mid(2));
+  return out0 < 0 ? out.map((t) => [...t].reverse()) : out;
+}
+const DIR = { "+x": [1, 0], "-x": [-1, 0], "+y": [0, 1], "-y": [0, -1] };
+const ITEM = {
+  box(s, { box: [x0, y0, z0, x1, y1, z1], color, top }) { // kváder bez spodku, vrch môže mať inú farbu
+    const [a, b, ...sides] = prism([x0, y0, x1, y1], z0, z1);
+    paint(s, top || color, [a, b]); paint(s, color, sides);
+  },
+  beam(s, { beam: [a, b], size: [w, h], color }) { paint(s, color, beam(a, b, w, h)); },
+  posts(s, { posts, z: [z0, z1], size, color, braces = [], reach, brace, lift = {} }) { // stĺpy so šikmými vzperami do trámov, lift: o koľko je trám v danom smere vyššie
+    for (const [x, y] of posts) {
+      paint(s, color, beam([x, y, z0], [x, y, z1], size, size, false));
+      for (const k of braces) { const [dx, dy] = DIR[k], e = size / 2 - 0.02, up = lift[k] || 0; paint(s, color, beam([x + dx * e, y + dy * e, z1 - reach], [x + dx * reach, y + dy * reach, z1 + up], brace, brace, false)); }
+    }
+  },
+  quad(s, { quad: q, color }) { paint(s, color, quad(...q)); },
+  cone(s, { cone: [x, y, z0, z1, r0, r1], n = 7, color, cap }) { // zrezaný ihlan, cap: farba vrchu
+    const p = (i, r, z) => { const a = (i * 2 * Math.PI) / n; return [x + r * Math.cos(a), y + r * Math.sin(a), z]; };
+    for (let i = 0; i < n; i++) {
+      paint(s, color, r1 ? quad(p(i, r0, z0), p(i + 1, r0, z0), p(i + 1, r1, z1), p(i, r1, z1)) : [[p(i, r0, z0), p(i + 1, r0, z0), [x, y, z1]]]);
+      if (cap) paint(s, cap, [[p(i, r1, z1), p(i + 1, r1, z1), [x, y, z1]]]);
+    }
+  },
+};
+const around = (cfg.around || []).map((c) => { const s = { ...c, paint: new Map() }; BUILD[c.type](s); return s; }).flatMap((s) => [s, ...(s.extra || [])]);
+
+// ---------- Dlažba ----------
+// Dlaždice vo vnútri obrysu, zoskupené podľa farby. Kreslí sa len v 3D pohľade ako plocha na teréne.
+const paving = (cfg.paving || []).flatMap((p) => {
+  const tones = new Map(), area2 = [box(p.area)], [w, h] = p.tile, put = (hex, r) => tones.set(hex, [...(tones.get(hex) || []), ...pc.intersection([mm(r)], area2)]);
+  const holes = sections.map((s) => [box(s.walls)]);
+  for (let i = 0, x = p.area[0]; x < p.area[2]; i++, x += w) for (let j = 0, y = p.area[1]; y < p.area[3]; j++, y += h) put(tone(p, i, j), box([x, y, x + w, y + h]));
+  return [...tones].map(([color, polys]) => ({ name: p.name, color, polys: pc.difference(polys, ...holes) }));
+});
+
 // ---------- GLB ----------
-const bin = [], gltf = { asset: { version: "2.0", generator: "iMapa pozemku house_roofs.mjs" }, scene: 0, scenes: [{ name: "dom", nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [],
+const bin = [], gltf = { asset: { version: "2.0", generator: "iMapa pozemku house_roofs.mjs" }, scene: 0, scenes: [{ name: "dom", nodes: [] }, { name: "priesvitné", nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [],
   extras: { kind: "imapa-roofs", version: 1, units: "m", up: "Y", modelAxes: "glTF X = model X (od ulice dozadu), glTF -Z = model Y (k SZ susedovi)", zFloorBpv: site.zFloorBpv, sun: SUN, shadow, paving, ground: (cfg.ground || []).map((g) => ({ ring: box(g.area), ...(g.z !== undefined && { z: g.z }) })) } };
 let bytes = 0;
-function material(hex) {
-  let i = gltf.materials.findIndex((m) => m.name === hex);
-  if (i < 0) i = gltf.materials.push({ name: hex, pbrMetallicRoughness: { baseColorFactor: [...linear(hex), 1], metallicFactor: 0, roughnessFactor: 0.9 } }) - 1;
+function material(hex, alpha = 1) {
+  const name = alpha < 1 ? `${hex} ${alpha}` : hex;
+  let i = gltf.materials.findIndex((m) => m.name === name);
+  if (i < 0) i = gltf.materials.push({ name, ...(alpha < 1 && { alphaMode: "BLEND", doubleSided: true }), pbrMetallicRoughness: { baseColorFactor: [...linear(hex), alpha], metallicFactor: 0, roughnessFactor: 0.9 } }) - 1;
   return i;
 }
-function primitive(tris, hex) {
+function primitive(tris, hex, alpha) {
   const pos = [], nor = [];
   for (const t of tris) {
     const [a, b, c] = t.map(([x, y, z]) => [x, z, -y]), u = b.map((v, i) => v - a[i]), w = c.map((v, i) => v - a[i]);
@@ -329,12 +396,12 @@ function primitive(tris, hex) {
     return gltf.accessors.push({ bufferView: gltf.bufferViews.length - 1, componentType: 5126, count: list.length / 3, type: "VEC3", ...extra }) - 1;
   };
   const range = (pick) => [0, 1, 2].map((k) => Math.fround(pos.reduce((m, v, i) => (i % 3 === k ? pick(m, v) : m), pos[k])));
-  return { attributes: { POSITION: add(pos, { min: range(Math.min), max: range(Math.max) }), NORMAL: add(nor) }, material: material(hex) };
+  return { attributes: { POSITION: add(pos, { min: range(Math.min), max: range(Math.max) }), NORMAL: add(nor) }, material: material(hex, alpha) };
 }
 for (const s of [...sections, ...around]) {
-  const primitives = [...s.paint].map(([hex, tris]) => primitive(tris, hex));
+  const primitives = [...s.paint].map(([hex, tris]) => primitive(tris, hex, s.alpha));
   gltf.meshes.push({ name: s.name, primitives });
-  gltf.scenes[0].nodes.push(gltf.nodes.push({ name: s.name, mesh: gltf.meshes.length - 1, extras: { category: s.category, ...(s.isDecor && { decor: true }), ...(s.soilTop !== undefined && { soil: s.soilTop }) } }) - 1);
+  gltf.scenes[s.alpha < 1 ? 1 : 0].nodes.push(gltf.nodes.push({ name: s.name, mesh: gltf.meshes.length - 1, extras: { category: s.category, ...(s.isDecor && { decor: true }), ...(s.pass && { pass: true }), ...(s.soilTop !== undefined && { soil: s.soilTop }) } }) - 1);
 }
 gltf.buffers.push({ byteLength: bytes });
 const text = Buffer.from(JSON.stringify(gltf)), json = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
