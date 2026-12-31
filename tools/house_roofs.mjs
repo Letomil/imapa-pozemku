@@ -278,14 +278,20 @@ const BUILD = {
   garden(s) {
     const [x0, y0, x1, y1] = s.rect, t = s.thick, { low, top, soil } = s, c = s.colors;
     for (const r of [[x0, y0, x0 + t, y1], [x1 - t, y0, x1, y1], [x0 + t, y0, x1 - t, y0 + t], [x0 + t, y1 - t, x1 - t, y1]]) paint(s, c.wall, prism(r, low, top));
-    paint(s, c.soil, quad(...box([x0 + t, y0 + t, x1 - t, y1 - t]).map((p) => [...p, soil])));
+    const bed = (part, from, to, z) => paint(part, c.soil, quad(...box([from, y0 + t, to, y1 - t]).map((p) => [...p, z])));
+    bed(s, x0 + t, s.next?.x ?? x1 - t, soil);
+    if (s.next) { // za čiarou x je v tom istom múriku druhá hlina s vlastnou kategóriou (fóliovník)
+      s.extra = [{ name: s.next.name, category: s.next.category, soilTop: s.next.soil, paint: new Map() }];
+      bed(s.extra[0], s.next.x, x1 - t, s.next.soil);
+    }
+    s.soilTop = soil;
     if (!s.rows) return;
     const n = s.rows.count, step = (y1 - y0 - 2 * t) / n, w = s.rows.width / 2, a = x0 + t + 0.3, b = s.rows.to ?? x1 - t - 0.3, h = soil + s.rows.height;
-    s.soilTop = soil;
-    s.extra = [{ name: `${s.name} riadky`, category: s.category, isDecor: true, paint: new Map() }]; // ozdoba, ktorú appka skryje, keď má záhradka záznam
+    const rows = { name: `${s.name} riadky`, category: s.category, isDecor: true, paint: new Map() }; // ozdoba, ktorú appka skryje, keď má záhradka záznam
+    s.extra = [...(s.extra || []), rows];
     for (let i = 0; i < n; i++) { // riadok: nízky hrebeň so skosenými koncami
       const y = y0 + t + step * (i + 0.5), [A, B, C, D] = [[a, y - w, soil], [b, y - w, soil], [b, y + w, soil], [a, y + w, soil]], [E, F, G, H] = [[a + w, y - w / 2, h], [b - w, y - w / 2, h], [b - w, y + w / 2, h], [a + w, y + w / 2, h]];
-      paint(s.extra[0], c.rows[i % c.rows.length], [...quad(E, F, G, H), ...quad(A, B, F, E), ...quad(B, C, G, F), ...quad(C, D, H, G), ...quad(D, A, E, H)]);
+      paint(rows, c.rows[i % c.rows.length], [...quad(E, F, G, H), ...quad(A, B, F, E), ...quad(B, C, G, F), ...quad(C, D, H, G), ...quad(D, A, E, H)]);
     }
   },
   stairs(s) { // stúpajú v smere +x
