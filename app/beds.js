@@ -5,6 +5,7 @@ import { EVENTS, REASONS, SHAPES, LIVES, FRUIT_COLORS, CELL_SIZES, DEFAULT_CELL 
 import { defaultFrame, outline, makeGrid, mergeAreas, bedModel, aliveOn, sameKind, touches, placeHistory, journal, growth, ripeOn, toDay } from "./beds-calc.js";
 import { createDayBar, today, distance } from "./day.js";
 import { createPlan } from "./bed-plan.js";
+import { createLayer } from "./back.js";
 
 const PLANT_ONLY = ["zber", "vyska", "koniec"]; // zápisy, ktoré nemajú zmysel pre prázdne políčko
 const cm = (m) => String(Math.round(m * 100));
@@ -33,7 +34,7 @@ export function createBeds(el, { store, mapStore, day, mapUp, on3d }) {
 
   // id: záhradka; null: zoznam, alebo rovno jediná záhradka
   function toggle(on, id = null) {
-    if (!on) { if (!el.hidden) { el.hidden = true; hidePanel(); teardown(); } return; }
+    if (!on) { if (!el.hidden) { el.hidden = true; closePanel(); teardown(); } return; }
     const list = bedFeatures(mapStore.garden), next = list.some((f) => f.id === id) ? id : list.length === 1 ? list[0].id : null;
     if (!el.hidden && next === bedId) return;
     el.hidden = false;
@@ -146,15 +147,11 @@ export function createBeds(el, { store, mapStore, day, mapUp, on3d }) {
   }
 
   // ---------- Panel ----------
-  // Tlačidlo Späť v telefóne zatvorí najprv panel.
-  const panelOpen = () => !!$(".panel") && !$(".panel").hidden;
-  function hidePanel() { if ($(".panel")) { $(".panel").hidden = $(".back-drop").hidden = true; $(".panel").innerHTML = ""; } }
-  function closePanel() { if (!panelOpen()) return; hidePanel(); if (history.state?.panel) history.back(); }
-  window.addEventListener("popstate", () => { if (panelOpen()) hidePanel(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && panelOpen()) closePanel(); });
+  const layer = createLayer(() => { if ($(".panel")) { $(".panel").hidden = $(".back-drop").hidden = true; $(".panel").innerHTML = ""; } }), closePanel = layer.close;
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePanel(); });
 
   function panel(heading, html, { back } = {}) {
-    if (!panelOpen() && !history.state?.panel) history.pushState({ panel: true }, "");
+    layer.open();
     const box = $(".panel");
     box.innerHTML = `<header>${back ? `<button type="button" class="pback" aria-label="Späť">←</button>` : ""}<h2>${heading}</h2><button type="button" class="x" aria-label="Zavrieť">×</button></header>${html}`;
     box.hidden = $(".back-drop").hidden = false;

@@ -2,6 +2,7 @@
 // what: "plant" (nový strom alebo nová poloha stromu plantId) | "ref" (nový referenčný bod).
 import { toLngLat, toSJTSK, circle } from "./geo.js";
 import { solve, accuracy } from "./survey.js";
+import { createLayer } from "./back.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const parse = (v) => { const n = parseFloat(String(v).replace(",", ".").trim()); return n > 0 ? n : null; };
@@ -152,12 +153,14 @@ export function startMeasure({ map, store, zAt, onDone }, { what, plantId }) {
   dist.forEach((inp) => (inp.oninput = () => { st.pick = st.cands && st.slots[2] ? null : st.pick; update(); }));
   bar.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
   const kindSel = q("[name=kind]"), labelIn = q("[name=label]");
+  let named = false;
+  labelIn?.addEventListener("input", () => { named = true; });
   if (kindSel) kindSel.onchange = () => {
     const prefix = (REF_KIND[kindSel.value] || "bod").split(" ")[0] + " ";
     if (/^\S+ \d+$/.test(labelIn.value)) labelIn.value = nextLabel(g.refPoints, prefix);
   };
 
-  function finish() {
+  const layer = createLayer(() => {
     markers.forEach((m) => m.remove());
     bar.remove();
     map.off("click", onClick);
@@ -165,9 +168,10 @@ export function startMeasure({ map, store, zAt, onDone }, { what, plantId }) {
     map.removeLayer("survey-check");
     map.removeSource("survey");
     map._editing = false;
-  }
+  }, { dirty: () => named || !!st.tap || st.slots.some(Boolean) || dist.some((i) => i.value.trim()), ask: "Zahodiť rozpísané zameranie?" });
+  layer.open();
 
-  q(".cancel").onclick = finish;
+  q(".cancel").onclick = layer.close;
   q(".save").onclick = () => {
     const c = chosen();
     const label = q("[name=label]")?.value.trim();
@@ -198,7 +202,7 @@ export function startMeasure({ map, store, zAt, onDone }, { what, plantId }) {
     } else {
       store.add("plants", { id, label, position: pos, positionSource: how, accuracy_m: acc, status: "zivy", statusDate: today });
     }
-    finish();
+    layer.close();
     onDone?.({ what, id });
   };
 
