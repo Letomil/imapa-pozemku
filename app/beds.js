@@ -5,7 +5,7 @@ import { EVENTS, REASONS, SHAPES, LIVES, FRUIT_COLORS, CELL_SIZES, DEFAULT_CELL,
 import { defaultFrame, outline, makeGrid, mergeAreas, bedModel, aliveOn, sameKind, touches, placeHistory, journal, growth, ripeOn, toDay } from "./beds-calc.js";
 import { createDayBar, today, distance } from "./day.js";
 import { createPlan } from "./bed-plan.js";
-import { createLayer, goTo } from "./back.js";
+import { createLayer, goTo, goToMap } from "./back.js";
 
 const PLANT_ONLY = ["zber", "vyska", "koniec"]; // zápisy, ktoré nemajú zmysel pre prázdne políčko
 const cm = (m) => String(Math.round(m * 100));
@@ -56,7 +56,6 @@ export function createBeds(el, { store, mapStore, day, mapUp, on3d }) {
     box.innerHTML = list.map((f) => `<button type="button" data-id="${f.id}"${f.id === bedId ? ' class="on" aria-current="page"' : ""}>${BED_TYPES[f.type].icon} ${esc(nameOf(f))}</button>`).join("");
     all("button", box).forEach((b) => (b.onclick = () => goTo(`zahradka/${b.dataset.id}`, { replace: true })));
   }
-  const leave = () => { location.hash = ""; };
 
   function build() {
     dayBar?.remove();
@@ -67,9 +66,9 @@ export function createBeds(el, { store, mapStore, day, mapUp, on3d }) {
       const list = bedFeatures(mapStore.garden);
       el.innerHTML = head("Záhradky") + "<br>" + (failed ? `<p class="hint">Záhradka sa nenačítala: ${esc(failed)}</p><button type="button" class="primary retry">Skúsiť znova</button>`
         : !store.garden ? `<p class="hint">Načítavam…</p>` : `<div class="list">${list.map((f) => `<button type="button" data-id="${f.id}">${BED_TYPES[f.type].icon} ${esc(nameOf(f))}</button>`).join("") || `<p class="hint">Na mape zatiaľ nie je žiadna záhradka.</p>`}</div>`);
-      $(".back").onclick = leave;
+      $(".back").onclick = goToMap;
       if (failed) $(".retry").onclick = load;
-      all("[data-id]").forEach((b) => (b.onclick = () => (location.hash = `zahradka/${b.dataset.id}`)));
+      all("[data-id]").forEach((b) => (b.onclick = () => goTo(`zahradka/${b.dataset.id}`)));
       return;
     }
     el.innerHTML = `${head(title(), `<button type="button" class="gear" aria-label="Nastavenie záhradky">⚙️</button>`)}
@@ -78,7 +77,7 @@ export function createBeds(el, { store, mapStore, day, mapUp, on3d }) {
       <div class="plan"><canvas aria-label="Plán záhradky, ťuknutím vyberieš políčko"></canvas><div class="zoom"><button type="button" class="in" aria-label="Priblížiť">＋</button><button type="button" class="out" aria-label="Oddialiť">－</button></div></div>
       <div class="dock"><div class="info" role="status"></div><div class="chips"></div><div class="actions"></div></div>
       <div class="back-drop" hidden></div><section class="panel" role="dialog" aria-modal="true" hidden></section>`;
-    $(".back").onclick = leave;
+    $(".back").onclick = goToMap;
     renderTabs();
     $(".gear").onclick = showSettings;
     $(".back-drop").onclick = closePanel;
@@ -91,7 +90,7 @@ export function createBeds(el, { store, mapStore, day, mapUp, on3d }) {
 
   function refresh() {
     const f = feature();
-    if (!f) { leave(); return; }
+    if (!f) { goToMap(); return; }
     const frame = bedFrame(f, store.garden), key = JSON.stringify([f.geometry, frame.origin, frame.rotationDeg, frame.cell_m]);
     if (key !== gridKey) { gridKey = key; rings = outline(f.geometry, frame); grid = makeGrid(rings, frame.cell_m); }
     model = bedModel(store.garden, bedId);

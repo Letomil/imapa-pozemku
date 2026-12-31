@@ -1,6 +1,7 @@
 // Stránka domu: sledované veličiny (merače a dávky) a ich odpočty.
 import { esc, num, fmtDate } from "./ui.js";
 import { parseNum, readingsOf, consumption, conflict, doseRate, days } from "./home-calc.js";
+import { goToMap } from "./back.js";
 
 // Miestny dátum, nie UTC: po polnoci by inak vyšiel včerajšok.
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 10); };
@@ -55,14 +56,13 @@ export function createHome(el, store) {
     if (!store.garden) {
       el.innerHTML = `${head("Dom")}<p class="hint">${failed ? `Údaje o dome sa nenačítali: ${esc(failed)}` : "Načítavam…"}</p>
         ${failed ? `<button type="button" class="primary retry">Skúsiť znova</button>` : ""}`;
-      bindBack(leave);
+      bindBack(goToMap);
       if (failed) $(".retry").onclick = load;
       return;
     }
     ({ list: renderList, detail: renderDetail, reading: renderReading, quantity: renderQuantity })[view.page]();
   }
 
-  const leave = () => { location.hash = ""; };
 
   function renderList() {
     const qs = store.garden.quantities.filter((q) => !q.voided);
@@ -71,7 +71,7 @@ export function createHome(el, store) {
         <button type="button" class="open"><strong>${title(q)}</strong><span>${summary(q, readingsOf(store.garden.readings, q.id))}</span></button>
         <button type="button" class="primary write">Zapísať</button></article>`).join("")}
       <button type="button" class="new">＋ Pridať veličinu</button>`;
-    bindBack(leave);
+    bindBack(goToMap);
     el.querySelectorAll("article").forEach((a) => {
       a.querySelector(".open").onclick = () => go({ page: "detail", q: a.dataset.id });
       a.querySelector(".write").onclick = () => go({ page: "reading", q: a.dataset.id, from: "list" });
