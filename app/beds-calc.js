@@ -76,6 +76,23 @@ export function mergeAreas(cells) {
   return join(join(cells.map(box), "a", "b", "c", "d"), "c", "d", "a", "b").map((r) => ({ x: mm((r.a + r.b) / 2), y: mm((r.c + r.d) / 2), w: mm(r.b - r.a), h: mm(r.d - r.c) }));
 }
 
+// Ktorému plánu patria časti modelu a v akej výške má hlinu. beds: [{ id, part, mid }], mid je stred obrysu v mape,
+// parts: [{ category, soil, tris }], soil je null pri častiach bez hliny (riadky, fólia).
+// Plán berie len časti svojho druhu a už pridelenú časť nechá, výšku hliny si však môže prečítať aj z cudzej (starší model má hlinu v kuse).
+export function bedOwners(beds, parts) {
+  const owner = new Map(), soil = new Map();
+  for (const { id, part, mid } of beds) {
+    const under = parts.filter((p) => p.soil !== null && p.tris.some((t) => insideRing(mid, t))), own = under.find((p) => p.category === part) || under[0];
+    if (!own) continue;
+    soil.set(id, own.soil);
+    for (const p of parts) if (p.category === part && (p === own || p.soil === null) && !owner.has(p)) owner.set(p, id);
+  }
+  // Hlina fóliovníka, ktorý v mape nemá záznam, patrí k záhradke.
+  const garden = parts.find((p) => p.category === "zahradka" && p.soil !== null);
+  if (owner.has(garden)) for (const p of parts) if (p.soil !== null && p.category !== "zahradka" && !owner.has(p)) owner.set(p, owner.get(garden));
+  return { owner, soil };
+}
+
 // ---------- Život rastlín ----------
 // Koniec rastliny nie je v nej, ale v zápise, ktorý ju ukončil (ends). Zrušením zápisu ožijú všetky naraz.
 export function bedModel(data, bedId) {

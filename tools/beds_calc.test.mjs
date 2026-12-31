@@ -1,8 +1,9 @@
 // Testy záhradiek: node --test tools/beds_calc.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { defaultFrame, toLocal, toMap, outline, makeGrid, cellAt, touches, mergeAreas, bedModel, aliveOn, itemsAt, sameKind, placeHistory, journal,
+import { bedOwners, defaultFrame, toLocal, toMap, outline, makeGrid, cellAt, touches, mergeAreas, bedModel, aliveOn, itemsAt, sameKind, placeHistory, journal,
   growingDays, growth, ripeOn, toDay, toIso } from "../app/beds-calc.js";
+import { CELL_SIZES } from "../app/beds-data.js";
 
 const near = (a, b, e = 0.01) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 const rect = (w, h, deg = 0, ox = 0, oy = 0) => {
@@ -131,4 +132,40 @@ test("rastové dni cez nový rok a priestupný rok", () => {
   near(growingDays(toDay("2032-01-01"), toDay("2033-01-01")), growingDays(toDay("2030-01-01"), toDay("2031-01-01")), 1);
   for (let t = toDay("2031-12-25"); t < toDay("2032-01-05"); t++) assert.ok(growingDays(toDay("2030-01-01"), t + 0.5) >= growingDays(toDay("2030-01-01"), t));
   assert.equal(toIso(toDay("2032-02-29")), "2032-02-29");
+});
+
+test("skrátenie záhradky nechá osi, políčka aj staršie zápisy", () => {
+  const long = rect(10, 5, 30, 100, 200), short = rect(8.8, 5, 30, 100, 200), f = defaultFrame(long), after = defaultFrame(short);
+  near(after.rotationDeg, f.rotationDeg); near(after.origin.x, f.origin.x); near(after.origin.y, f.origin.y);
+  for (const size of CELL_SIZES) {
+    const old = makeGrid(outline(long, f), size), now = makeGrid(outline(short, f), size);
+    near(now.x0, old.x0); near(now.x1, 8.8); near(now.y1, old.y1);
+    assert.ok(Math.abs(now.dx - size) < size * 0.2, `políčko ${size}`);
+    // rastlina zo starej mriežky má v novej svoje políčko, ak nerástla v odrezanej časti
+    for (const c of old.cells.filter((q) => q.x < 8.8)) assert.ok(cellAt(now, c.x, c.y) && touches(cellAt(now, c.x, c.y), c));
+  }
+  // zápis na odrezanom konci ostane v denníku, len sa naň už nedá ťuknúť
+  const old = makeGrid(outline(long, f), 0.5), end = old.cells.at(-1), p = plant(end.x, end.y), m = model([p], [event("2030-06-01", "hnojenie", [p.id])]);
+  assert.equal(journal(m).length, 2);
+  assert.equal(cellAt(makeGrid(outline(short, f), 0.5), p.x, p.y), undefined);
+});
+
+test("časti modelu patria plánu svojho druhu, v starom aj novom modeli", () => {
+  const quad = (x0, x1) => [[[x0, 0], [x1, 0], [x1, 4]], [[x0, 0], [x1, 4], [x0, 4]]];
+  const garden = { id: "z", part: "zahradka", mid: [3.5, 2.1] }, house = { id: "f", part: "foliovnik", mid: [8, 2.1] };
+  const rows = { category: "zahradka", soil: null, tris: [] }, foil = { category: "foliovnik", soil: null, tris: [] };
+  const whole = { category: "zahradka", soil: 5, tris: quad(0, 9) }, old = [whole, rows, foil];
+  const front = { category: "zahradka", soil: 5, tris: quad(0, 7) }, back = { category: "foliovnik", soil: 6, tris: quad(7, 9) }, fresh = [front, back, rows, foil];
+  for (const beds of [[garden, house], [house, garden]]) {
+    const a = bedOwners(beds, old), b = bedOwners(beds, fresh);
+    assert.deepEqual(old.map((p) => a.owner.get(p)), ["z", "z", "f"]);
+    assert.deepEqual([a.soil.get("z"), a.soil.get("f")], [5, 5]);
+    assert.deepEqual(fresh.map((p) => b.owner.get(p)), ["z", "f", "z", "f"]);
+    assert.deepEqual([b.soil.get("z"), b.soil.get("f")], [5, 6]);
+  }
+  // bez záznamu fóliovníka patrí jeho hlina k záhradke a fólia nikomu
+  assert.deepEqual(fresh.map((p) => bedOwners([garden], fresh).owner.get(p)), ["z", "z", "z", undefined]);
+  // samotný fóliovník si hlinu záhradky neprivlastní, plán mimo modelu nemá nič
+  assert.deepEqual(old.map((p) => bedOwners([house], old).owner.get(p)), [undefined, undefined, "f"]);
+  assert.equal(bedOwners([{ ...house, mid: [50, 50] }], fresh).soil.size, 0);
 });

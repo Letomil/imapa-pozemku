@@ -6,7 +6,8 @@ import { createTreeLayer, treeModel } from "./trees3d.js";
 import { readHouse, houseMesh } from "./house3d.js";
 import { createPlants } from "./plants3d.js";
 import { bedFeatures, bedFrame } from "./beds.js";
-import { bedModel, outline, toMap, insideRing, toDay, toIso } from "./beds-calc.js";
+import { bedModel, bedOwners, outline, toMap, insideRing, toDay, toIso } from "./beds-calc.js";
+import { BED_TYPES } from "./beds-data.js";
 import { createDayBar } from "./day.js";
 import { tuneTerrain, calmScale, createSharpness } from "./speed3d.js";
 
@@ -20,7 +21,8 @@ const DEM_ZOOM = 13, DEM_SIZE = 1024, HOUSE_ZOOM = 15, EMPTY = { type: "FeatureC
 const LAYERS = ["beds-3d", "paving-3d", "shadows-3d", "status-3d", "house-3d", "trees-3d"], SOURCES = ["beds-3d", "paving-3d", "shadows-3d", "house-3d", "dmr"];
 const FLAT_HOUSE = ["house-fill", "house-line"]; // obrys domu z 2D, v 3D by trčal spod múrov
 // Farebné plochy, ktoré v 3D nahradí dlažba a model. Ostávajú priehľadné, aby sa na ne dalo kliknúť.
-const COVERED = ["spevnena_plocha", "terasa", "letna_kuchyna", "zahon"], NO_LINE = ["letna_kuchyna", "zahon"];
+const COVERED = ["spevnena_plocha", "terasa", "letna_kuchyna", ...Object.keys(BED_TYPES)], NO_LINE = ["letna_kuchyna", ...Object.keys(BED_TYPES)];
+const BED_PARTS = Object.values(BED_TYPES).map((t) => t.part);
 const SOIL = "#6b5544", PLAY_DAY_MS = 40; // farba hliny na teréne, prehrávanie: ms na deň
 const SKY = "#cfe8f7";
 
@@ -138,7 +140,9 @@ export function createView3d({ mapView, store, source, terrain, footprint, bedSt
         const feature = part.category !== "dom" && store.garden.features.find((f) => f.type === part.category && !f.voided && !f.validTo);
         // Letná kuchyňa a schody majú vlastnú kartu ako v 2D. Okolie bez záznamu len zakrýva dom za sebou (props null).
         part.owner = { props: feature ? { kind: "feature", id: feature.id } : ["dom", "letna_kuchyna"].includes(part.category) ? { kind: "house" } : null };
-        return part.meshes.flatMap(({ pos }) => pos.flatMap((_, i) => (i % 3 ? [] : [{ owner: part.owner, points: pos.slice(i, i + 3).map(([x, y, z]) => [x, y, z - base]) }])));
+        // Fólia zachytí klik, len keď má fóliovník plán, inak ho prepustí ako trámy.
+        const surfaces = (list, through) => list.flatMap(({ pos }) => pos.flatMap((_, i) => (i % 3 ? [] : [{ owner: part.owner, through, points: pos.slice(i, i + 3).map(([x, y, z]) => [x, y, z - base]) }])));
+        return [...surfaces(part.meshes, false), ...(BED_PARTS.includes(part.category) ? surfaces(part.through, true) : [])];
       });
       treeLayer.add(houseMesh({ parts: house.parts.filter((p) => !p.decor) }, center, base));
       if (house.parts.some((p) => p.decor)) treeLayer.add(decor = houseMesh({ parts: house.parts.filter((p) => p.decor) }, center, base));
@@ -185,14 +189,17 @@ export function createView3d({ mapView, store, source, terrain, footprint, bedSt
   }
 
   // ---------- Záhradky ----------
-  // Záhradka v modeli domu má hlinu vo výške modelu, iné sú na teréne a hlina je plocha na ňom.
+  // Záhradka a fóliovník v modeli domu majú hlinu vo výške modelu, iné sú na teréne a hlina je plocha na ňom.
   function drawBeds() {
-    const soil = [], list = [], parts = house?.parts.filter((p) => p.category === "zahradka") || [];
-    for (const part of parts) part.owner.props = null;
-    for (const f of bedStore.garden ? bedFeatures(store.garden) : []) {
+    const soil = [], list = [], parts = house?.parts.filter((p) => BED_PARTS.includes(p.category)) || [];
+    for (const p of parts) p.tris ||= p.meshes.flatMap(({ pos }) => pos.flatMap((_, i) => (i % 3 ? [] : [pos.slice(i, i + 3)])));
+    const beds = (bedStore.garden ? bedFeatures(store.garden) : []).map((f) => {
       const frame = bedFrame(f, bedStore.garden), rings = outline(f.geometry, frame), pts = rings.flat(), mid = toMap(frame, [0, 1].map((k) => (Math.min(...pts.map((p) => p[k])) + Math.max(...pts.map((p) => p[k]))) / 2));
-      const mine = parts.filter((p) => p.meshes.some(({ pos }) => pos.some((_, i) => i % 3 === 0 && insideRing(mid, pos.slice(i, i + 3))))), top = mine.find((p) => p.soil !== null)?.soil ?? null;
-      for (const p of parts) if (mine.includes(p) || (p.decor && top !== null)) p.owner.props = { kind: "feature", id: f.id };
+      return { id: f.id, part: BED_TYPES[f.type].part, mid, f, frame, rings };
+    }), owners = bedOwners(beds, parts);
+    for (const p of parts) p.owner.props = owners.owner.has(p) ? { kind: "feature", id: owners.owner.get(p) } : null;
+    for (const { f, frame, rings } of beds) {
+      const top = owners.soil.get(f.id) ?? null;
       if (top === null) soil.push({ type: "Feature", properties: {}, geometry: geomToLngLat(f.geometry) });
       list.push({ id: f.id, plants: bedModel(bedStore.garden, f.id).plants, turn: (frame.rotationDeg * Math.PI) / 180,
         toScene: (x, y) => { const p = toMap(frame, [x, y]); return [p[0] - center[0], p[1] - center[1]]; },
@@ -275,7 +282,8 @@ export function createView3d({ mapView, store, source, terrain, footprint, bedSt
       const c = project(q.x + center[0], q.y + center[1], q.z);
       if (Math.hypot(point.x - c.x, point.y - c.y) < (perM * q.r) / c.w) hit(c.w, { kind: "feature", id: q.bed });
     }
-    for (const { points, owner } of faces) {
+    for (const { points, owner, through } of faces) {
+      if (through && !owner.props) continue;
       const f = points.map((p) => project(...p));
       if (f.every((p) => p.w > 0) && inside(point, f)) hit(depthAt(point, f), owner.props);
     }

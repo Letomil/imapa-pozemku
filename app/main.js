@@ -11,7 +11,7 @@ import { terrainZ } from "./survey.js";
 import { createHome } from "./home.js";
 import { emptyHome } from "./home-data.js";
 import { createBeds, bedFeatures } from "./beds.js";
-import { emptyBeds, BED_COLS } from "./beds-data.js";
+import { emptyBeds, BED_COLS, BED_TYPES } from "./beds-data.js";
 import { Day } from "./day.js";
 import { createLayer, closeLayers, goTo, unsaved } from "./back.js";
 import { toLngLat } from "./geo.js";
@@ -64,7 +64,7 @@ $("#status").onclick = async () => {
 // Stránka domu má vlastnú adresu #dom, aby ju zatvorilo aj tlačidlo Späť v telefóne.
 const home = createHome($("#home"), homeStore);
 const showHome = () => goTo("dom");
-// Záhradka má adresu #zahradka/<id>, bez id sa otvorí jediná záhradka alebo zoznam.
+// Záhradka aj fóliovník majú adresu #zahradka/<id>, bez id sa otvorí jediný plán alebo zoznam.
 const day = new Day(), beds = createBeds($("#beds"), { store: bedStore, mapStore: store, day, mapUp: () => mapView.homeBearing, on3d: showBed3d });
 const showBed = (id) => goTo(`zahradka${id ? `/${id}` : ""}`);
 const route = () => {
@@ -82,7 +82,7 @@ mapView.onPick((hit) => {
   if (hit.kind === "house") showHome();
   else if (hit.kind === "plant") sheet.showPlant(hit.id);
   else if (hit.kind === "ref") sheet.showRef(hit.id);
-  else if (store.get("features", hit.id).type === "zahon") showBed(hit.id);
+  else if (store.get("features", hit.id).type in BED_TYPES) showBed(hit.id);
   else sheet.showFeature(hit.id);
 });
 

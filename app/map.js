@@ -1,5 +1,6 @@
 // Mapa: podklady ÚGKK, hranice, objekty a rastliny. maplibregl je globálny (UMD z CDN).
 import { CONFIG, STATUS, FEATURE_COLOR } from "./config.js";
+import { BED_TYPES } from "./beds-data.js";
 import { fcToLngLat, geomToLngLat, circle, toLngLat } from "./geo.js";
 
 const empty = { type: "FeatureCollection", features: [] };
@@ -134,8 +135,10 @@ export function createMap(container) {
         if (map._editing) return;
         if (this.pick3d) { cb(this.pick3d(e.point)); return; } // 3D pohľad (view3d.js)
         const { x, y } = e.point;
+        const under = map.queryRenderedFeatures(e.point, { layers: ["stems", "crowns-fill", "features-fill"] });
+        // Koruna stromu nesmie zakryť záhradku ani fóliovník pod ňou, strom sa tam otvorí kmeňom.
         const hit = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ["refs"] })[0]
-          || map.queryRenderedFeatures(e.point, { layers: ["stems", "crowns-fill", "features-fill"] })[0];
+          || under.find((f) => f.layer.id === "stems") || under.find((f) => f.properties.type in BED_TYPES) || under[0];
         // Pri pohľade zďaleka sú rohy domu hneď pri sebe, vtedy má prednosť dom.
         const house = map.queryRenderedFeatures(e.point, { layers: ["house-fill"] }).length > 0;
         if (house && (!hit || (hit.properties.kind === "ref" && map.getZoom() < 18.5))) { cb({ kind: "house" }); return; }
