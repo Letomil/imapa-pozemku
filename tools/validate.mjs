@@ -30,8 +30,9 @@ const check = (file, id) => {
 const missing = [];
 for (const f of domFiles) {
   check(f, "https://letomil.github.io/imapa-pozemku/schema/dom.schema.json");
-  const { quantities, readings } = load(f), ids = new Set(quantities.map((q) => q.id));
+  const { quantities, readings, bills = [] } = load(f), ids = new Set(quantities.map((q) => q.id));
   for (const r of readings) if (!ids.has(r.quantityId)) missing.push(`reading ${r.id} → quantityId`);
+  for (const b of bills) { if (!ids.has(b.quantityId)) missing.push(`bill ${b.id} → quantityId`); if (b.from > b.to) missing.push(`bill ${b.id}: koniec pred začiatkom`); }
 }
 for (const f of bedFiles) {
   check(f, "https://letomil.github.io/imapa-pozemku/schema/zahradky.schema.json");
