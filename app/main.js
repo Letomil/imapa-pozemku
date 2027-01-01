@@ -21,7 +21,7 @@ const $ = (s) => document.querySelector(s);
 const demo = new URLSearchParams(location.search).has("demo");
 const source = demo ? new LocalSource() : new DriveSource();
 const store = new Store(source);
-const homeStore = new Store(demo ? new LocalFile(CONFIG.homeFile, emptyHome) : new DriveFile(source, CONFIG.homeFile, emptyHome), ["quantities", "readings"]);
+const homeStore = new Store(demo ? new LocalFile(CONFIG.homeFile, emptyHome) : new DriveFile(source, CONFIG.homeFile, emptyHome), ["quantities", "readings", "bills"]);
 const bedStore = new Store(demo ? new LocalFile(CONFIG.bedsFile, emptyBeds, true) : new DriveFile(source, CONFIG.bedsFile, emptyBeds), BED_COLS);
 const stores = [store, homeStore, bedStore];
 const mapView = createMap($("#map"));

@@ -10,4 +10,5 @@ export const emptyHome = () => ({
     q(3, { name: "Soľ do zmäkčovača", unit: "kg", icon: "🧂", kind: "davka" }),
   ],
   readings: [],
+  bills: [],
 });

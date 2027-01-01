@@ -124,6 +124,7 @@ export class Store extends EventTarget {
 function merge(garden, pending, cols) {
   const lost = [];
   for (const col of cols) {
+    garden[col] ||= []; // starší súbor nemusí mať zoznam, ktorý pribudol neskôr
     const recs = pending[col];
     if (!recs) continue;
     const idx = new Map(garden[col].map((r, i) => [r.id, i]));

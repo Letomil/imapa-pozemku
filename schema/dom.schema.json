@@ -9,7 +9,8 @@
   "properties": {
     "schemaVersion": { "const": 1 },
     "quantities": { "type": "array", "items": { "$ref": "#/$defs/quantity" } },
-    "readings": { "type": "array", "items": { "$ref": "#/$defs/reading" } }
+    "readings": { "type": "array", "items": { "$ref": "#/$defs/reading" } },
+    "bills": { "type": "array", "items": { "$ref": "#/$defs/bill" }, "description": "Faktúry. Nepovinné, staršie súbory ich nemajú." }
   },
   "$defs": {
     "quantity": {
@@ -35,6 +36,21 @@
         "date": { "$ref": "garden.schema.json#/$defs/date" },
         "value": { "type": "number", "minimum": 0, "description": "Stav merača alebo pridané množstvo" },
         "newStart": { "type": "number", "minimum": 0, "description": "Výmena merača: value je konečný stav starého, newStart začiatočný stav nového" }
+      },
+      "additionalProperties": false
+    },
+    "bill": {
+      "allOf": [{ "$ref": "garden.schema.json#/$defs/meta" }],
+      "type": "object",
+      "required": ["quantityId", "from", "to", "amount"],
+      "properties": {
+        "id": true, "createdAt": true, "createdBy": true, "updatedAt": true, "updatedBy": true, "voided": true, "note": true,
+        "quantityId": { "$ref": "garden.schema.json#/$defs/id" },
+        "from": { "$ref": "garden.schema.json#/$defs/date", "description": "Prvý deň obdobia" },
+        "to": { "$ref": "garden.schema.json#/$defs/date", "description": "Posledný deň obdobia vrátane" },
+        "amount": { "type": "number", "minimum": 0, "description": "Fakturovaná suma v € s DPH, nie nedoplatok" },
+        "used": { "type": "number", "minimum": 0, "description": "Spotreba za obdobie v jednotke veličiny" },
+        "energy": { "type": "number", "minimum": 0, "description": "Dodaná energia v kWh, ak má merač inú jednotku (plyn)" }
       },
       "additionalProperties": false
     }
